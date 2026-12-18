@@ -8,7 +8,7 @@
 //	scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple \
 //	    --update-date 2026-12-10
 //
-// The two-copy layout (blinux and its spinoffs) has its own test, qemu-generation-e2e.py,
+// The two-copy layout (blinux and its spinoffs) has its own test, qemu-generation-e2e.gos,
 // run with a blinux image. Needs KVM; one VM, 4 GiB of memory.
 
 package main

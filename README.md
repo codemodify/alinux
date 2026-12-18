@@ -73,7 +73,7 @@ The two-copy layout, with a blinux image (`../blinux/scripts/build-iso.sh --arch
 another inside it): give the command at least 14G.
 
 ```sh
-scripts/qemu-generation-e2e.py --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
+scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
   --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
 ```
 

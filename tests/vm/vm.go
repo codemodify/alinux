@@ -241,7 +241,7 @@ func (v *VM) Wait(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	var last error
 	for time.Now().Before(deadline) {
-		v.unlock()
+		v.Unlock()
 		if _, last = v.QGA("guest-ping", nil); last == nil {
 			return nil
 		}
@@ -250,8 +250,8 @@ func (v *VM) Wait(timeout time.Duration) error {
 	return fmt.Errorf("the guest agent did not answer: %v; see the serial logs in %s", last, v.Out)
 }
 
-// unlock types the disk password each time the console asks for it again.
-func (v *VM) unlock() {
+// Unlock types the disk password (OnPassword) each time the console asks for it again.
+func (v *VM) Unlock() {
 	data, err := os.ReadFile(v.path("serial-disk.log"))
 	if err != nil || v.OnPassword == nil {
 		return

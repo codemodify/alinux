@@ -1,0 +1,652 @@
+#!/usr/bin/env gos
+
+// A fresh installation and real Arch updates of the two-copy layout, in a disposable
+// local QEMU machine.
+//
+//	../blinux/scripts/build-iso.sh --arch-date 2026-11-22
+//	scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
+//	    --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
+//
+// Needs a local image with the guest agent, KVM (also nested, inside the machine),
+// OVMF, Go and what the packages build with. Only a newly made qcow2 file is the
+// machine's /dev/vda; no host folders or block devices are shared. The archive dates
+// must have different kernels, so that the update is a real one.
+
+package main
+
+import (
+	"archive/tar"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"reflect"
+	"regexp"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../tests/vm"
+)
+
+// breakCandidate runs only against the disposable /dev/vda of this test. Removing
+// this marker makes the candidate fail in the initramfs before it can mount the
+// persistent state, which tests the firmware's one-shot fallback.
+const breakCandidate = `
+set -euo pipefail
+pending="$1"
+partuuid="$2"
+slot="$3"
+test "$slot" = a -o "$slot" = b
+device="$(readlink -f "/dev/disk/by-partuuid/$partuuid")"
+test -b "$device"
+test "$(lsblk -dn -o PKNAME "$device" | xargs)" = vda
+test "$(blkid -s LABEL -o value "$device")" = "system-$slot"
+test "$(readlink -f "$(findmnt -n -o SOURCE /)")" != "$device"
+actual="$(grep -o '"pending": *"[^"]*"' /system-data/update/state.json | cut -d'"' -f4)"
+test "$actual" = "$pending"
+mountpoint="$(mktemp -d /run/system-failed-trial.XXXXXX)"
+cleanup() { mountpoint -q "$mountpoint" && umount "$mountpoint"; rmdir "$mountpoint"; }
+trap cleanup EXIT
+mount "$device" "$mountpoint"
+test -f "$mountpoint/usr/lib/system-update/data-partuuid"
+mv "$mountpoint/usr/lib/system-update/data-partuuid" \
+   "$mountpoint/usr/lib/system-update/data-partuuid.e2e-broken"
+sync -f "$mountpoint"
+test ! -e "$mountpoint/usr/lib/system-update/data-partuuid"
+umount "$mountpoint"
+rmdir "$mountpoint"
+trap - EXIT
+echo "deliberately broke disposable candidate $pending on $device"
+`
+
+type options struct {
+	iso, out, distro, packages, layer, user, ram, diskSize string
+	systemDate, updateDate                                time.Time
+	cpus                                                  int
+	bootTimeout, installTimeout, updateTimeout            time.Duration
+	encrypt, keep                                         bool
+}
+
+// object is a JSON object the machine's checks give.
+type object = map[string]any
+
+// failed is what a phase that finds the machine wrong stops with.
+type failed struct{ error }
+
+func check(err error) {
+	if err != nil {
+		panic(failed{err})
+	}
+}
+
+func require(ok bool, format string, args ...any) {
+	if !ok {
+		panic(failed{fmt.Errorf(format, args...)})
+	}
+}
+
+// field gives what is at a path of keys in a JSON value, or nil.
+func field(value any, keys ...string) any {
+	for _, key := range keys {
+		o, ok := value.(object)
+		if !ok {
+			return nil
+		}
+		value = o[key]
+	}
+	return value
+}
+
+func text(value any, keys ...string) string {
+	s, _ := field(value, keys...).(string)
+	return s
+}
+
+func same(a, b any) bool { return reflect.DeepEqual(a, b) }
+
+var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$`)
+
+func archiveMirror(day time.Time) string {
+	return "Server = https://archive.archlinux.org/repos/" + day.Format("2006/01/02") + "/$repo/os/$arch\n"
+}
+
+type harness struct {
+	o        options
+	root     string
+	out      string
+	layer    string
+	vm       *vm.VM
+	started  bool
+	phase    string
+	marker   string
+	password string
+	version  string
+}
+
+func token() string {
+	b := make([]byte, 16)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func (h *harness) note(phase string) {
+	h.phase = phase
+	fmt.Println("alinux-generation-e2e:", phase)
+}
+
+func (h *harness) writeJSON(name string, value any) {
+	data, err := json.MarshalIndent(value, "", "  ")
+	check(err)
+	check(os.WriteFile(filepath.Join(h.out, name), append(data, '\n'), 0o644))
+}
+
+func (h *harness) readJSON(name string) object {
+	data, err := os.ReadFile(filepath.Join(h.out, name))
+	check(err)
+	var o object
+	check(json.Unmarshal(data, &o))
+	return o
+}
+
+func tail(b []byte) string {
+	if len(b) > 4000 {
+		b = b[len(b)-4000:]
+	}
+	return string(b)
+}
+
+func (h *harness) guest(args []string, data []byte, timeout time.Duration) []byte {
+	r, err := h.vm.Execute(args, data, timeout)
+	check(err)
+	require(r.Code == 0, "%s: guest command failed (%d): %s", h.phase, r.Code, tail(r.Stderr))
+	return r.Stdout
+}
+
+// tool runs one of the checks of tests/guest, inside the machine; it must pass.
+func (h *harness) tool(args []string, data []byte, timeout time.Duration) []byte {
+	r, err := h.vm.Check(args, data, timeout)
+	check(err)
+	require(r.Code == 0, "%s: guest check %s failed (%d): %s", h.phase, args[0], r.Code, tail(r.Stderr))
+	return r.Stdout
+}
+
+func (h *harness) download(remote, name string, optional bool) {
+	target := filepath.Join(h.out, name)
+	partial := target + ".partial"
+	err := h.vm.Download(remote, partial)
+	if err == nil {
+		err = os.Rename(partial, target)
+	}
+	if err != nil {
+		os.Remove(partial)
+		if !optional {
+			check(err)
+		}
+	}
+}
+
+// logged runs a command with its output in a log, kept in the output folder. The
+// arguments stay positional: neither dates nor passwords are put in shell source, and
+// a password is only ever the command's input.
+func (h *harness) logged(command []string, name string, stdin []byte, timeout time.Duration) {
+	remote := "/tmp/alinux-e2e-" + name
+	args := append([]string{"/bin/bash", "-c", `log=$1; shift; exec "$@" >"$log" 2>&1`, "alinux-e2e", remote}, command...)
+	defer h.download(remote, name, true)
+	h.guest(args, stdin, timeout)
+}
+
+func (h *harness) logText(name string) string {
+	data, err := os.ReadFile(filepath.Join(h.out, name))
+	check(err)
+	return string(data)
+}
+
+func (h *harness) mirror(day time.Time) {
+	h.tool([]string{"mirror", archiveMirror(day)}, nil, 2*time.Minute)
+}
+
+func (h *harness) snapshot(mode, name string) object {
+	var o object
+	check(json.Unmarshal(h.tool([]string{"snapshot", mode, h.o.user, h.marker}, nil, 2*time.Minute), &o))
+	h.writeJSON(name, o)
+	return o
+}
+
+func (h *harness) checkPassword() {
+	fmt.Println(strings.TrimSpace(string(h.tool([]string{"password", h.o.user}, []byte(h.password+"\n"), 2*time.Minute))))
+}
+
+func (h *harness) waitHealthy() {
+	deadline := time.Now().Add(h.o.bootTimeout)
+	for time.Now().Before(deadline) {
+		h.vm.Unlock()
+		if r, err := h.vm.Check([]string{"healthy"}, nil, 20*time.Second); err == nil && r.Code == 0 {
+			return
+		}
+		time.Sleep(2 * time.Second)
+	}
+	require(false, "the start's health check did not confirm the running system")
+}
+
+func (h *harness) bootDisk(previous string) {
+	check(h.vm.Stop())
+	serial := filepath.Join(h.out, "serial-disk.log")
+	if data, err := os.ReadFile(serial); err == nil {
+		check(os.WriteFile(filepath.Join(h.out, "serial-"+previous+".log"), data, 0o640))
+	}
+	check(h.vm.Start(false))
+	check(h.vm.Wait(h.o.bootTimeout))
+	h.waitHealthy()
+}
+
+func (h *harness) installed(slot, name string) object {
+	var o object
+	check(json.Unmarshal(h.tool([]string{"installed", "--user", h.o.user, "--slot", slot}, nil, 3*time.Minute), &o))
+	h.writeJSON(name, o)
+	return o
+}
+
+func (h *harness) ownVersion(step string) string { return h.version + "." + step }
+
+// publishOwnPackages puts a newer set of the layer's packages in the machine's local
+// source.
+func (h *harness) publishOwnPackages(step string, broken bool) {
+	args := []string{}
+	if h.o.distro != "" {
+		args = append(args, "--distro", h.o.distro)
+	}
+	if h.o.packages != "" {
+		args = append(args, "--packages", h.o.packages)
+	}
+	log, err := os.Create(filepath.Join(h.out, "packages-"+step+".log"))
+	check(err)
+	build := exec.Command(filepath.Join(h.layer, "scripts/build-packages.sh"), append(args, h.ownVersion(step))...)
+	build.Dir, build.Stdout, build.Stderr = h.layer, log, log
+	if broken {
+		build.Env = append(os.Environ(), "ALINUX_TEST_BROKEN_HEALTH=1")
+	}
+	err = build.Run()
+	log.Close()
+	check(err)
+
+	archive := filepath.Join(h.out, "packages-"+step+".tar")
+	check(tarFolder(filepath.Join(h.layer, "build/repository"), archive))
+	check(h.vm.Upload(archive, "/tmp/alinux-e2e-packages.tar"))
+	h.guest([]string{"/bin/bash", "-c", "rm -f /system-data/repository/* && tar --no-same-owner -C /system-data/repository -xf /tmp/alinux-e2e-packages.tar && rm /tmp/alinux-e2e-packages.tar"}, nil, 2*time.Minute)
+}
+
+// tarFolder puts the files of folder, by name, in a new tar archive.
+func tarFolder(folder, archive string) error {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+	file, err := os.Create(archive)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	w := tar.NewWriter(file)
+	for _, entry := range entries {
+		path := filepath.Join(folder, entry.Name())
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		header, err := tar.FileInfoHeader(info, "")
+		if err != nil {
+			return err
+		}
+		if err := w.WriteHeader(header); err != nil {
+			return err
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(w, f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+	}
+	if err := w.Close(); err != nil {
+		return err
+	}
+	return file.Close()
+}
+
+// checkSlotSecrets checks that the read-only system copy holds no password hash.
+func (h *harness) checkSlotSecrets(slot string) {
+	h.tool([]string{"slot-secrets", slot}, nil, 2*time.Minute)
+}
+
+func (h *harness) artifacts() {
+	defer func() { recover() }()
+	h.guest([]string{"/bin/bash", "-c", "journalctl -b --no-pager -u system-update-health.service -u system-update-watchdog.service >/tmp/alinux-e2e-services.log"}, nil, 30*time.Second)
+	h.download("/tmp/alinux-e2e-services.log", "services-"+h.phase+".log", true)
+	h.download("/system-data/update/state.json", "final-state.json", true)
+}
+
+func sha256File(path string) string {
+	f, err := os.Open(path)
+	check(err)
+	defer f.Close()
+	sum := sha256.New()
+	_, err = io.Copy(sum, f)
+	check(err)
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// verified downloads a candidate's record and its check in the nested machine.
+func (h *harness) verified(pending, prefix string) (object, object) {
+	h.download("/system-data/update/deployments/"+pending+".json", prefix+"candidate.json", false)
+	verify := "/system-data/update/operations/" + pending + "/verify/"
+	for _, name := range []string{"result.json", "qemu.log", "serial.log"} {
+		h.download(verify+name, prefix+"verification-"+name, false)
+	}
+	return h.readJSON(prefix + "candidate.json"), h.readJSON(prefix + "verification-result.json")
+}
+
+func (h *harness) run() {
+	h.note("boot-live-iso")
+	check(h.vm.Create(h.o.iso, h.o.diskSize, h.o.ram, h.o.cpus))
+	h.started = true
+	f, err := os.OpenFile(filepath.Join(h.out, "account-password"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	check(err)
+	_, err = f.WriteString(h.password + "\n")
+	f.Close()
+	check(err)
+	h.writeJSON("fixtures.json", object{"first": h.o.systemDate.Format("2006-01-02"), "update": h.o.updateDate.Format("2006-01-02"),
+		"user": h.o.user, "iso": h.o.iso, "iso_sha256": sha256File(h.o.iso)})
+	check(h.vm.Wait(h.o.bootTimeout))
+	h.tool([]string{"machine"}, nil, 2*time.Minute)
+
+	h.note("fresh-arch-install")
+	install := []string{"/usr/bin/system-install", "--disk", "/dev/vda", "--user", h.o.user, "--yes", "--password-stdin"}
+	cachePassword := []byte{}
+	if h.o.encrypt {
+		install = append(install, "--encrypt")
+		cachePassword = []byte(h.password)
+	}
+	h.logged(install, "install.log", []byte(h.password+"\n"), h.o.installTimeout)
+	var retained any
+	check(json.Unmarshal(h.tool([]string{"copy-cache"}, cachePassword, 5*time.Minute), &retained))
+	h.writeJSON("retained-cache.json", retained)
+
+	h.note("first-boot-slot-a")
+	h.bootDisk("installer")
+	first := h.installed("a", "first-boot.json")
+	h.checkPassword()
+	h.checkSlotSecrets("a")
+	h.guest([]string{"/bin/bash", "-c", "test -c /dev/kvm || { grep -oEm1 'vmx|svm' /proc/cpuinfo; lsmod | grep kvm; modprobe -v kvm_intel || modprobe -v kvm_amd; } >&2; test -c /dev/kvm"}, nil, 2*time.Minute)
+	before := h.snapshot("seed", "before-update.json")
+	h.mirror(h.o.updateDate)
+	h.publishOwnPackages("2", false)
+
+	h.note("prepare-and-verify-slot-b")
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "update.log", nil, h.o.updateTimeout)
+	scheduled := h.snapshot("check", "scheduled.json")
+	require(same(scheduled["persistent"], before["persistent"]), "preparing the update changed persistent identity or data")
+	require(same(scheduled["running"], before["running"]), "preparing the update changed the running kernel, core or package database")
+	pending := text(scheduled, "state", "pending")
+	require(pending != "" && pending != text(first, "deployment") && text(scheduled, "state", "confirmed") == text(first, "deployment"),
+		"the candidate was not scheduled while keeping the running default")
+	require(safeID.MatchString(pending), "an unsafe deployment name: %q", pending)
+	candidate, verification := h.verified(pending, "")
+	require(candidate["verified"] == true && candidate["physical_healthy"] != true && text(candidate, "slot") == "b", "the candidate bypassed the trial's health check")
+	require(text(candidate, "kernel") != text(first, "kernel"), "the archive dates gave the same kernel; choose dates on both sides of a kernel update")
+	require(verification["passed"] == true && text(verification, "deployment") == pending, "the local QEMU check does not match the scheduled system")
+	r, err := h.vm.Execute([]string{"/usr/bin/system-update", "--yes"}, nil, time.Minute)
+	check(err)
+	check(os.WriteFile(filepath.Join(h.out, "second-core-refusal.log"), append(r.Stdout, r.Stderr...), 0o644))
+	require(r.Code != 0, "a second update was allowed to overwrite a pending candidate")
+	afterRefusal := h.snapshot("check", "after-refusal.json")
+	require(text(afterRefusal, "state", "pending") == pending && text(afterRefusal, "state", "confirmed") == text(first, "deployment"),
+		"the refused update changed what starts")
+
+	h.note("trial-boot-and-auto-confirm-slot-b")
+	h.bootDisk("slot-a")
+	trial := h.installed("b", "confirmed-slot-b.json")
+	afterUpdate := h.snapshot("check", "after-update.json")
+	h.checkPassword()
+	require(text(trial, "deployment") == pending && text(trial, "kernel") == text(candidate, "kernel"), "another candidate started")
+	require(same(afterUpdate["persistent"], before["persistent"]), "the update lost credentials, ownership or persistent data")
+	require(text(afterUpdate, "state", "fallback") == text(first, "deployment"), "the confirmed update lost the previous fallback")
+	if h.o.distro != "" {
+		data, err := os.ReadFile(h.o.distro)
+		check(err)
+		var d struct {
+			ID       string   `json:"id"`
+			Packages []string `json:"packages"`
+		}
+		check(json.Unmarshal(data, &d))
+		for _, name := range append([]string{d.ID}, d.Packages...) {
+			require(field(candidate, "packages", name) != nil, "the update lost %s", name)
+		}
+		h.guest([]string{"/bin/bash", "-c", `. /etc/os-release && [ "$ID" = "$1" ]`, "check", d.ID}, nil, 2*time.Minute)
+	}
+	require(text(candidate, "packages", "system-update") == h.ownVersion("2")+"-1", "the update did not bring alinux's own new version")
+	h.checkSlotSecrets("b")
+
+	h.note("reboot-confirmed-default")
+	h.bootDisk("slot-b-trial")
+	final := h.installed("b", "confirmed-default.json")
+	require(text(final, "deployment") == pending, "the automatic confirmation did not last over a restart")
+	require(same(h.snapshot("check", "final-snapshot.json")["persistent"], before["persistent"]), "the confirmed restart lost persistent data")
+
+	h.note("nothing-to-update")
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "nothing-new.log", nil, 30*time.Minute)
+	require(strings.Contains(h.logText("nothing-new.log"), "already has the latest packages"), "an update with nothing new did not say so")
+	require(text(h.snapshot("check", "after-nothing-new.json"), "state", "pending") == "", "an update with nothing new scheduled a system")
+
+	h.note("go-back-to-previous-system")
+	h.logged([]string{"/usr/bin/system-update", "back", "--yes"}, "back.log", nil, 5*time.Minute)
+	require(text(h.snapshot("check", "back-scheduled.json"), "state", "pending") == text(first, "deployment"), "going back did not schedule the previous system")
+	h.bootDisk("before-going-back")
+	back := h.installed("a", "went-back.json")
+	afterBack := h.snapshot("check", "after-back.json")
+	require(text(back, "deployment") == text(first, "deployment") && text(back, "kernel") == text(first, "kernel"), "did not return to the previous system")
+	require(same(afterBack["persistent"], before["persistent"]), "going back changed persistent identity or data")
+	require(text(afterBack, "state", "rejected") == pending, "the system gone back from is not marked rejected")
+	h.checkPassword()
+
+	h.note("rejected-set-is-not-offered-again")
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "rejected.log", nil, 30*time.Minute)
+	require(strings.Contains(h.logText("rejected.log"), "the ones you went back from"), "the rejected packages were offered again")
+	require(text(h.snapshot("check", "after-rejected.json"), "state", "pending") == "", "the rejected packages were scheduled")
+
+	h.note("go-forward-again")
+	h.logged([]string{"/usr/bin/system-update", "back", "--yes"}, "forward.log", nil, 5*time.Minute)
+	h.bootDisk("before-going-forward")
+	final = h.installed("b", "went-forward.json")
+	require(text(final, "deployment") == pending, "going forward again started another system")
+
+	h.note("bad-update-rejected-before-restart")
+	h.publishOwnPackages("3", true)
+	remote := "/tmp/alinux-e2e-bad-update.log"
+	r, err = h.vm.Execute([]string{"/bin/bash", "-c", `exec /usr/bin/system-update --yes >"$1" 2>&1`, "e2e", remote}, nil, h.o.updateTimeout)
+	check(err)
+	h.download(remote, "bad-update.log", false)
+	bad := h.snapshot("check", "after-bad-update.json")
+	require(r.Code != 0, "a system that fails its health check was accepted")
+	require(strings.Contains(h.logText("bad-update.log"), "local QEMU verification did not pass"), "the bad update failed for another reason")
+	require(text(bad, "state", "pending") == "" && text(bad, "state", "confirmed") == pending && text(bad, "running", "deployment") == pending,
+		"the bad update changed what starts")
+
+	h.note("prepare-deliberately-failed-trial")
+	h.publishOwnPackages("4", false)
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "fallback-update.log", nil, h.o.updateTimeout)
+	failedScheduled := h.snapshot("check", "fallback-scheduled.json")
+	failedPending := text(failedScheduled, "state", "pending")
+	require(failedPending != "" && failedPending != pending, "the candidate to break was not scheduled")
+	require(text(failedScheduled, "state", "confirmed") == pending, "the known good default changed before the failed trial")
+	require(safeID.MatchString(failedPending), "an unsafe deployment name: %q", failedPending)
+	failedCandidate, failedVerification := h.verified(failedPending, "fallback-")
+	require(failedCandidate["verified"] == true && failedCandidate["physical_healthy"] != true, "the candidate to break bypassed the local check")
+	require(text(failedCandidate, "slot") != text(final, "slot"), "the candidate to break is the running copy")
+	require(failedVerification["passed"] == true && text(failedVerification, "deployment") == failedPending, "the local check does not match the candidate to break")
+	h.guest([]string{"/bin/bash", "-se", "--", failedPending, text(failedCandidate, "partuuid"), text(failedCandidate, "slot")}, []byte(breakCandidate), 2*time.Minute)
+
+	h.note("automatic-fallback-from-broken-trial")
+	h.bootDisk("confirmed-before-failed-trial")
+	serial, err := os.ReadFile(filepath.Join(h.out, "serial-disk.log"))
+	check(err)
+	check(os.WriteFile(filepath.Join(h.out, "serial-failed-trial.log"), serial, 0o640))
+	require(strings.Contains(string(serial), "system state could not be mounted. Rebooting to the protected fallback."), "the broken trial did not say it went back")
+	fallback := h.installed(text(final, "slot"), "fallback-confirmed.json")
+	afterFallback := h.snapshot("check", "after-fallback.json")
+	require(text(fallback, "deployment") == pending, "the failed trial did not return to the confirmed system")
+	require(same(afterFallback["persistent"], before["persistent"]), "the failed trial changed persistent identity or data")
+	require(text(afterFallback, "state", "pending") == "", "the failed candidate stayed pending after the fallback")
+	require(text(afterFallback, "state", "confirmed") == pending, "the failed candidate replaced the confirmed system")
+	require(text(afterFallback, "state", "operation", "id") == failedPending && text(afterFallback, "state", "operation", "phase") == "failed",
+		"the failed trial is not recorded as failed")
+
+	h.note("reboot-confirmed-default-after-fallback")
+	h.bootDisk("failed-trial-and-fallback")
+	fallbackFinal := h.installed(text(final, "slot"), "fallback-confirmed-default.json")
+	require(text(fallbackFinal, "deployment") == pending, "the fallback did not stay the default")
+	require(same(h.snapshot("check", "after-fallback-reboot.json")["persistent"], before["persistent"]), "the restart after the fallback lost persistent data")
+	h.writeJSON("result.json", object{"result": "passed", "first": first, "confirmed": final, "failed_candidate": failedPending, "fallback": fallbackFinal,
+		"scope": "offline install, update with VM check, automatic confirmation, going back and forward, bad update rejected in the VM, failed trial returned, persistent state"})
+	fmt.Println("PASS: installed, updated, went back and forward, rejected a bad update in the VM, recovered from a failed trial, kept credentials and data.")
+	fmt.Println("Artifacts:", h.out)
+}
+
+func main() {
+	var o options
+	var systemDate, updateDate string
+	flag.StringVar(&o.iso, "iso", "", "a local image with the guest agent")
+	flag.StringVar(&o.out, "out", "", "a new folder for what the test keeps")
+	flag.StringVar(&systemDate, "system-date", "", "the Arch archive day to install, YYYY-MM-DD")
+	flag.StringVar(&updateDate, "update-date", "", "a later Arch archive day, with another kernel")
+	flag.StringVar(&o.distro, "distro", "", "the definition file the image was built with")
+	flag.StringVar(&o.packages, "packages", "", "the folder of packages it was built with")
+	flag.StringVar(&o.layer, "layer", "", "the layer whose scripts/build-packages.sh made the image, such as ../blinux; alinux by default")
+	flag.StringVar(&o.user, "user", "alinux-test", "the account to make")
+	flag.StringVar(&o.ram, "ram", "12G", "")
+	flag.IntVar(&o.cpus, "cpus", 4, "")
+	flag.StringVar(&o.diskSize, "disk-size", "64G", "")
+	flag.DurationVar(&o.bootTimeout, "boot-timeout", 10*time.Minute, "")
+	flag.DurationVar(&o.installTimeout, "install-timeout", 2*time.Hour, "")
+	flag.DurationVar(&o.updateTimeout, "update-timeout", 2*time.Hour, "")
+	flag.BoolVar(&o.encrypt, "encrypt", false, "install with an encrypted disk, and type its password at each start")
+	flag.BoolVar(&o.keep, "keep", false, "leave the machine running, also after a failure")
+	flag.Parse()
+
+	usage := func(problem string) {
+		fmt.Fprintln(os.Stderr, "alinux-generation-e2e:", problem)
+		os.Exit(2)
+	}
+	var err error
+	if o.iso, err = filepath.Abs(o.iso); err != nil || o.iso == "" {
+		usage("--iso is needed")
+	}
+	if info, err := os.Stat(o.iso); err != nil || !info.Mode().IsRegular() {
+		usage("--iso must be a local regular file")
+	}
+	if o.out == "" {
+		usage("--out is needed")
+	}
+	if _, err := os.Lstat(o.out); err == nil {
+		usage("--out must not exist yet")
+	}
+	if o.systemDate, err = time.Parse("2006-01-02", systemDate); err != nil {
+		usage("--system-date must be YYYY-MM-DD")
+	}
+	if o.updateDate, err = time.Parse("2006-01-02", updateDate); err != nil {
+		usage("--update-date must be YYYY-MM-DD")
+	}
+	if !o.updateDate.After(o.systemDate) {
+		usage("--update-date must be later than --system-date")
+	}
+	if !regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`).MatchString(o.user) || o.user == "root" || o.user == "live" {
+		usage("--user must be a new ordinary account name")
+	}
+	if o.cpus <= 0 || o.bootTimeout <= 0 || o.installTimeout <= 0 || o.updateTimeout <= 0 {
+		usage("the CPU count and the timeouts must be positive")
+	}
+
+	script, _ := filepath.Abs(os.Args[0])
+	root := filepath.Dir(filepath.Dir(script))
+	layer := root
+	if o.layer != "" {
+		if layer, err = filepath.Abs(o.layer); err != nil {
+			usage(err.Error())
+		}
+	}
+	count, err := exec.Command("git", "-C", root, "rev-list", "--count", "HEAD").Output()
+	if err != nil {
+		usage("cannot count alinux's commits: " + err.Error())
+	}
+	machine, err := vm.New(o.out, root)
+	if err != nil {
+		usage(err.Error())
+	}
+	h := &harness{o: o, root: root, out: machine.Out, layer: layer, vm: machine, phase: "setup",
+		marker: token(), password: token(), version: "0.1." + strings.TrimSpace(string(count))}
+	if o.encrypt {
+		machine.OnPassword = func() { machine.Type(h.password + "\n") }
+	}
+
+	finish := func() {
+		if h.started {
+			h.artifacts()
+			if !o.keep {
+				machine.Stop()
+			}
+		}
+	}
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGTERM, os.Interrupt)
+	go func() {
+		<-signals
+		if h.started {
+			func() {
+				defer func() { recover() }()
+				h.writeJSON("result.json", object{"result": "interrupted", "phase": h.phase})
+			}()
+		}
+		finish()
+		fmt.Fprintln(os.Stderr, "alinux-generation-e2e: interrupted")
+		os.Exit(130)
+	}()
+
+	err = func() (err error) {
+		defer func() {
+			if r := recover(); r != nil {
+				f, ok := r.(failed)
+				if !ok {
+					panic(r)
+				}
+				err = f.error
+			}
+		}()
+		h.run()
+		return nil
+	}()
+	if err != nil {
+		if info, statErr := os.Stat(h.out); statErr == nil && info.IsDir() {
+			func() {
+				defer func() { recover() }()
+				h.writeJSON("result.json", object{"result": "failed", "phase": h.phase, "error": err.Error()})
+			}()
+		}
+		fmt.Fprintln(os.Stderr, "alinux-generation-e2e:", err)
+	}
+	finish()
+	if err != nil {
+		os.Exit(1)
+	}
+}
