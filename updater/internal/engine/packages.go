@@ -256,13 +256,25 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 // syncRepositoryMetadata keeps a resolver outage from turning into one error
 // per configured mirror. Successful pacman output is still shown; failures are
 // reduced to an actionable resolver diagnosis or a bounded command tail.
+// syncRetryWait is how long a failed repository sync waits before it tries again.
+var syncRetryWait = 5 * time.Second
+
 func syncRepositoryMetadata(args []string) error {
-	out, err := exec.Command("pacman", args...).CombinedOutput()
-	if err == nil {
-		if len(out) != 0 {
-			_, _ = os.Stdout.Write(out)
+	var out []byte
+	var err error
+	// A mirror that drops one connection must not end the update: try three times.
+	for try := 1; ; try++ {
+		out, err = exec.Command("pacman", args...).CombinedOutput()
+		if err == nil {
+			if len(out) != 0 {
+				_, _ = os.Stdout.Write(out)
+			}
+			return nil
 		}
-		return nil
+		if try == 3 || strings.Contains(strings.ToLower(string(out)), "could not resolve host") {
+			break
+		}
+		time.Sleep(syncRetryWait)
 	}
 	text := strings.TrimSpace(string(out))
 	if strings.Contains(strings.ToLower(text), "could not resolve host") {

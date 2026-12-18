@@ -161,3 +161,28 @@ exit 1
 		t.Fatalf("per-mirror failure transcript escaped: %q", got)
 	}
 }
+
+func TestRepositoryMetadataSyncTriesAgainAfterADroppedConnection(t *testing.T) {
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	// The first sync fails as a mirror that resets the stream; the second works.
+	script := `#!/bin/sh
+echo x >>"` + count + `"
+[ "$(wc -l <"` + count + `")" -ge 2 ] && exit 0
+echo "error: failed retrieving file 'extra.db' from mirror.example : HTTP/2 stream 1 reset by server" >&2
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "pacman"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	wait := syncRetryWait
+	syncRetryWait = 0
+	t.Cleanup(func() { syncRetryWait = wait })
+	if err := syncRepositoryMetadata([]string{"-Sy"}); err != nil {
+		t.Fatalf("one dropped connection ended the sync: %v", err)
+	}
+	if data, _ := os.ReadFile(count); strings.Count(string(data), "x") != 2 {
+		t.Fatalf("pacman ran %d times, want 2", strings.Count(string(data), "x"))
+	}
+}
