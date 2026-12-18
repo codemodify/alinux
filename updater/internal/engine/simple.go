@@ -241,6 +241,21 @@ func withOwnRepository(conf, server string) string {
 
 // installedKernel is the version of the kernel the linux package installed under root.
 func installedKernel(root string) (string, error) {
+	if root == "/" {
+		// The previous kernel's modules, put back, look like a package's: pacman knows.
+		out, err := output("pacman", "-Qlq", "linux")
+		if err != nil {
+			return "", err
+		}
+		for _, line := range strings.Split(out, "\n") {
+			if v, ok := strings.CutPrefix(line, "/usr/lib/modules/"); ok {
+				if v, ok = strings.CutSuffix(v, "/vmlinuz"); ok && !strings.Contains(v, "/") {
+					return v, nil
+				}
+			}
+		}
+		return "", errors.New("the linux package has no kernel")
+	}
 	dirs, err := filepath.Glob(filepath.Join(root, "usr/lib/modules/*/pkgbase"))
 	if err != nil {
 		return "", err

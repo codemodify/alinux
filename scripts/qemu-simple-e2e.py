@@ -17,6 +17,7 @@ import datetime
 import importlib.util
 import json
 import secrets
+import shlex
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +60,7 @@ class Test:
 
     def run(self):
         self.note("start the installer image")
-        self.vm.create(str(self.args.iso), "32G", "4G", 4)
+        self.vm.create(str(self.args.iso), "32G", "4G", 4)  # makes the output folder
         self.vm.wait(self.args.boot_timeout)
 
         self.note("install: a start-up partition and one root")
@@ -79,7 +80,7 @@ class Test:
 
         self.note(f"update in place to Arch of {self.args.update_date}")
         mirror = "Server = https://archive.archlinux.org/repos/" + self.args.update_date.strftime("%Y/%m/%d") + "/$repo/os/$arch"
-        self.guest(f"echo {json.dumps(mirror)} >/etc/pacman.d/mirrorlist")
+        self.guest(f"echo {shlex.quote(mirror)} >/etc/pacman.d/mirrorlist")
         self.logged("system-update --yes", "update.log", self.args.update_timeout)
         waiting = self.status()
         assert waiting.get("next") and waiting["next"]["kernel"] != before, \
@@ -116,7 +117,6 @@ def main():
     parser.add_argument("--update-timeout", type=int, default=3600)
     parser.add_argument("--keep", action="store_true", help="leave the VM running, also after a failure")
     args = parser.parse_args()
-    args.out.mkdir(parents=True)
     test = Test(args)
     try:
         test.run()
