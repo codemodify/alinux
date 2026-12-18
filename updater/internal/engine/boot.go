@@ -150,6 +150,12 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 			}
 		}
 	}
+	// The note that the image is signed goes with it; it is not part of starting.
+	if marker := filepath.Join(bootSource, signedMarker); exists(marker) {
+		if err = copyFile(marker, filepath.Join("/boot/system", d.Core, signedMarker)); err != nil {
+			return err
+		}
+	}
 	if err = run("sync", "-f", "/boot"); err != nil {
 		return err
 	}
