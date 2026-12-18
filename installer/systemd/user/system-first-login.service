@@ -3,7 +3,8 @@ Description=Finish the installation for this person: scripts that run once
 ConditionDirectoryNotEmpty=/usr/lib/system-installer/first-login.d
 
 [Service]
-Type=oneshot
+# Not oneshot: the login does not wait for scripts that may take minutes.
+Type=exec
 ExecStart=/usr/lib/system-installer/system-first-login
 Nice=10
 
