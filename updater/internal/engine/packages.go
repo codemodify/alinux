@@ -241,6 +241,12 @@ func syncRepositoryMetadata(args []string) error {
 }
 
 func sandboxCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
+	return sandboxWith(ctx, root, nil, args...)
+}
+
+// sandboxWith is sandboxCommand with more files or folders bound, read-only: pairs of
+// a path outside and where the new system sees it.
+func sandboxWith(ctx context.Context, root string, binds []string, args ...string) *exec.Cmd {
 	// A single-ID user namespace breaks package ownership and useradd silently:
 	// service and login UIDs must remain their actual numeric identities on disk.
 	// This outer namespace maps every valid UID/GID identically. Package root's
@@ -251,6 +257,9 @@ func sandboxCommand(ctx context.Context, root string, args ...string) *exec.Cmd 
 		b = append(b, "--cap-add", capability)
 	}
 	b = append(b, "--bind", root, "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/run", "--tmpfs", "/tmp", "--ro-bind", "/sys", "/sys", "--chdir", "/", "--setenv", "PATH", "/usr/local/bin:/usr/bin", "--setenv", "HOME", "/root")
+	for i := 0; i+1 < len(binds); i += 2 {
+		b = append(b, "--ro-bind", binds[i], binds[i+1])
+	}
 	b = append(b, args...)
 	return exec.CommandContext(ctx, "unshare", b...)
 }
@@ -305,11 +314,12 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if err := copyTree(filepath.Join(work, "db/sync"), filepath.Join(root, "var/lib/pacman/sync")); err != nil {
 		return err
 	}
+	// pacman reads the archives where they are, through binds: copies would take
+	// room in the new system that it never keeps.
+	var binds []string
 	for _, archive := range archives {
 		for _, source := range []string{archive, archive + ".sig"} {
-			if err := copyFile(source, filepath.Join(root, "var/cache/pacman/pkg", filepath.Base(source))); err != nil {
-				return err
-			}
+			binds = append(binds, source, "/var/cache/pacman/pkg/"+filepath.Base(source))
 		}
 	}
 	// Bootstrap has not run sysusers yet, so the packaged DownloadUser=alpm
@@ -340,13 +350,15 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	for _, p := range archives {
 		args = append(args, "/var/cache/pacman/pkg/"+filepath.Base(p))
 	}
-	if err := sandbox(root, args...); err != nil {
+	c := sandboxWith(context.Background(), root, binds, args...)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	if err := c.Run(); err != nil {
 		return err
 	}
 	if err := buildLanguages(root); err != nil {
 		return err
 	}
-	// Cached archives remain in the transaction cache, never consume core space.
+	// The binds leave empty files behind, where they were mounted.
 	if err := os.RemoveAll(filepath.Join(root, "var/cache/pacman/pkg")); err != nil {
 		return err
 	}

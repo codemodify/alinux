@@ -29,7 +29,7 @@ func requireSpace(path string, bytes, inodes uint64, purpose string) error {
 func assemblySpace(root string, archives []string) error {
 	var required uint64
 	for _, archive := range archives {
-		info, err := os.Stat(archive)
+		_, err := os.Stat(archive)
 		if err != nil {
 			return err
 		}
@@ -49,7 +49,7 @@ func assemblySpace(root string, archives []string) error {
 		if size > 1<<40 {
 			return fmt.Errorf("unreasonable installed size for package %s", filepath.Base(archive))
 		}
-		required += size + uint64(info.Size()) // unpacked files plus offline archive copy
+		required += size // unpacked files; pacman reads the archives where they are
 	}
 	return requireSpace(root, required+required/5+(512<<20), 100000, "isolated package construction")
 }
