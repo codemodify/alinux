@@ -49,6 +49,7 @@ package_system-update() {
   # File managers do not offer the system's own partitions as drives.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-system-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"'
   install -dm755 "$pkgdir/usr/lib/system-update/health.d"
+  install -Dm644 -t "$pkgdir/usr/share/system-update/hardware.d" "$from"/updater/hardware.d/*.rules
   # Only the VM test sets this, to prove that a failing check stops an update.
   if [[ -n "${ALINUX_TEST_BROKEN_HEALTH:-}" ]]; then
     install -Dm755 /dev/stdin "$pkgdir/usr/lib/system-update/health.d/50-test-failure" <<<$'#!/bin/sh\necho "deliberate test failure"\nexit 1'

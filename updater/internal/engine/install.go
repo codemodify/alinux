@@ -151,7 +151,17 @@ func install(args []string) error {
 	cache := filepath.Join(dataMount, "cache/arch")
 	fmt.Println("Preparing fresh complete system installation; logs:", work)
 	fmt.Println("Authenticated package cache:", cache)
-	archives, err := acquireOffline(work, cache, "/usr/share/system-update/offline-install")
+	// The image carries every driver; the system gets its own machine's.
+	const offline = "/usr/share/system-update/offline-install"
+	hardware, err := detectHardware(installedOwners)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Warning: some drivers were not found:", err)
+	}
+	keep, err := offlineSelection(work, offline, append([]string{distro.ID}, hardware...))
+	if err != nil {
+		return err
+	}
+	archives, err := acquireOffline(work, cache, offline, keep)
 	if err != nil {
 		return err
 	}
@@ -224,6 +234,10 @@ func install(args []string) error {
 		return err
 	}
 	if err = setCredential(filepath.Join(root, "system-data/state/etc-overrides/shadow"), *user, hash); err != nil {
+		return err
+	}
+	// /etc's changes live on the data partition, for every system copy.
+	if err = writeHardwareList(filepath.Join(root, "system-data/state/etc-overrides", strings.TrimPrefix(hardwareList, "/etc/")), hardware); err != nil {
 		return err
 	}
 	if err = copyTree("/usr/share/system-update/repository", filepath.Join(root, ownRepository)); err != nil {

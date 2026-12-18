@@ -1,12 +1,10 @@
 # Every alinux system contains these Arch packages. They become dependencies of
 # the "alinux" package. Nothing here may need a desktop.
 
-# Kernel, boot and firmware
+# Kernel and boot. Firmware and microcode are the machine's own: system-update
+# finds them (updater/hardware.d), and the installer image carries them all.
 base
 linux
-linux-firmware
-amd-ucode
-intel-ucode
 mkinitcpio
 efibootmgr
 e2fsprogs

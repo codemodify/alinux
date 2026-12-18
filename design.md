@@ -82,6 +82,19 @@ Some software cannot run in a sandbox: graphics drivers, VPNs, printer drivers. 
 user keeps a list of extra Arch packages in `/etc/system-update.d/extra-packages.txt`. Each update builds them into the new
 system, with the same checks and the same way back.
 
+### The machine's own drivers
+
+A system carries only the drivers of its own machine: its processor's microcode, the
+firmware its devices load, and what a layer adds for a kind of device, such as a
+desktop's graphics drivers. The installer image carries all of them, and the
+installer gives the system the ones its machine needs. Every update looks again, so
+a new device gets its driver with the next update. Firmware is found by asking each
+loaded driver what it loads, and then finding the package that holds that file.
+Microcode and other drivers come from rules files in
+`/usr/share/system-update/hardware.d`, which packages bring (`updater/hardware.d`
+has alinux's). What was found is in `/etc/system-update.d/hardware.txt`. If a later
+search fails, the last list stands.
+
 ### Our own software
 
 Arch does not carry alinux's or a spinoff's programs. Each project publishes them

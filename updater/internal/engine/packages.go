@@ -16,7 +16,8 @@ import (
 
 // acquireOffline copies and verifies the signed package transaction embedded
 // in the installation ISO. It performs no repository access or name resolution.
-func acquireOffline(work, cache, source string) ([]string, error) {
+// Only the archives keep names are taken; nil takes all.
+func acquireOffline(work, cache, source string, keep map[string]bool) ([]string, error) {
 	var hashes map[string]string
 	if err := readJSON(filepath.Join(source, "archives.json"), &hashes); err != nil {
 		return nil, fmt.Errorf("ISO offline package manifest is unavailable: %w", err)
@@ -35,6 +36,9 @@ func acquireOffline(work, cache, source string) ([]string, error) {
 	names := make([]string, 0, len(hashes))
 	var required uint64
 	for name, want := range hashes {
+		if keep != nil && !keep[name] {
+			continue
+		}
 		if filepath.Base(name) != name || !strings.Contains(name, ".pkg.tar.") || strings.HasSuffix(name, ".sig") || want == "" {
 			return nil, fmt.Errorf("invalid ISO package manifest entry %q", name)
 		}
@@ -91,7 +95,22 @@ func acquireWithCache(work string, cache string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	pkgs = append(pkgs, updateHardware(packageCache(cache))...)
 	return acquirePackagesWithCache(work, pkgs, cache)
+}
+
+// packageCache is where downloaded packages are kept, unless cache names a place.
+func packageCache(cache string) string {
+	if cache == "" {
+		cache = os.Getenv("ALINUX_PACKAGE_CACHE")
+	}
+	if cache == "" {
+		cache = "/var/cache/system-update/packages"
+		if exists(Metadata + "/installation.json") {
+			cache = Data + "/cache/arch"
+		}
+	}
+	return cache
 }
 
 func acquirePackages(work string, pkgs []string) ([]string, error) {
@@ -105,15 +124,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 			return nil, err
 		}
 	}
-	if cache == "" {
-		cache = os.Getenv("ALINUX_PACKAGE_CACHE")
-	}
-	if cache == "" {
-		cache = "/var/cache/system-update/packages"
-		if exists(Metadata + "/installation.json") {
-			cache = Data + "/cache/arch"
-		}
-	}
+	cache = packageCache(cache)
 	if !filepath.IsAbs(cache) {
 		return nil, errors.New("package cache must be an absolute path")
 	}

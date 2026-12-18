@@ -1,0 +1,12 @@
+# The drivers a machine gets for its kind of hardware; see system-update's
+# hardware.go. The firmware a loaded driver asks for needs no rule.
+#   cpu VENDOR_ID PACKAGE...        a processor's vendor_id, from /proc/cpuinfo
+#   pci CLASS VENDOR PACKAGE...     a device's class (its first digits) and vendor, in hexadecimal
+
+# Processor microcode
+cpu GenuineIntel intel-ucode
+cpu AuthenticAMD amd-ucode
+
+# Intel sound: its signal processor's firmware is loaded without the driver naming it.
+pci 0401 8086 sof-firmware
+pci 0403 8086 sof-firmware

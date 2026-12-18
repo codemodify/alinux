@@ -110,8 +110,23 @@ sed -i "s/alinux installer/$name installer/g; s/NAME=\\\\\"alinux\\\\\"/NAME=\\\
   "$build/profile/airootfs/etc/pacman.d/hooks/alinux-live-name.hook" "$build/profile/efiboot/loader/entries/01-alinux.conf" \
   "$build/profile/airootfs/etc/motd"
 sed -i "s/^iso_name=.*/iso_name=\"$system\"/; s/^iso_application=.*/iso_application=\"$name installer\"/; s/^install_dir=.*/install_dir=\"$system\"/" "$build/profile/profiledef.sh"
-"${pac[@]}" -Sp --print-format '%l' "$system" >"$share/offline-install/package-urls.txt"
-"${pac[@]}" -Sw "$system"
+# Drivers: the image carries every one any machine may need, and the installer gives
+# a machine its own (system-update's hardware.go). Rules come with the packages: the
+# image's system-update has alinux's, and a layer's or spinoff's are added here.
+rules="$plan/hardware.d"
+mkdir -p "$rules" "$build/profile/airootfs/usr/share/system-update/hardware.d"
+cp "$root"/updater/hardware.d/*.rules "$rules/"
+for file in "$build/repository"/*.pkg.tar.zst; do
+  bsdtar -tf "$file" | grep -q '^usr/share/system-update/hardware.d/.*\.rules$' || continue
+  [[ "${file##*/}" == system-update-[0-9]* ]] && continue
+  bsdtar -xf "$file" -C "$build/profile/airootfs" 'usr/share/system-update/hardware.d/*.rules'
+  cp "$build/profile/airootfs/usr/share/system-update/hardware.d"/*.rules "$rules/"
+done
+# Firmware is found by its owner; these packages hold all of it.
+drivers=(linux-firmware wireless-regdb)
+mapfile -t -O "${#drivers[@]}" drivers < <(sed 's/#.*//' "$rules"/*.rules | awk '$1 == "cpu" { for (i = 3; i <= NF; i++) print $i } $1 == "pci" { for (i = 4; i <= NF; i++) print $i }' | sort -u)
+"${pac[@]}" -Sp --print-format '%l' "$system" "${drivers[@]}" >"$share/offline-install/package-urls.txt"
+"${pac[@]}" -Sw "$system" "${drivers[@]}"
 python3 -I - "$share/offline-install" "$plan/db/sync" "$build/cache" "$build/repository" <<'PY'
 from hashlib import sha256
 from pathlib import Path
@@ -133,3 +148,5 @@ for url in (offline / "package-urls.txt").read_text().splitlines():
     {p.name: sha256(p.read_bytes()).hexdigest() for p in sorted(sync.iterdir())}, indent=2) + "\n")
 print(f"Prepared {len(hashes)} signed packages for offline installation")
 PY
+# The installer resolves a machine's subset with pacman, from this list of them.
+repo-add -q "$share/offline-install/packages/offline.db.tar.gz" "$share/offline-install/packages"/*.pkg.tar.zst

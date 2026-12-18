@@ -5,6 +5,8 @@ linux
 linux-firmware
 amd-ucode
 intel-ucode
+wireless-regdb
+sof-firmware
 mkinitcpio
 mkinitcpio-archiso
 iwd

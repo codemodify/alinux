@@ -39,7 +39,7 @@ func TestOfflineAcquisitionUsesOnlyEmbeddedSignedArtifacts(t *testing.T) {
 		}
 	}
 	cache := filepath.Join(dir, "data/cache")
-	archives, err := acquireOffline(filepath.Join(dir, "work"), cache, source)
+	archives, err := acquireOffline(filepath.Join(dir, "work"), cache, source, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestOfflineAcquisitionUsesOnlyEmbeddedSignedArtifacts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(packages, first), []byte("corrupt"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := acquireOffline(filepath.Join(dir, "corrupt-work"), filepath.Join(dir, "corrupt-cache"), source); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
+	if _, err := acquireOffline(filepath.Join(dir, "corrupt-work"), filepath.Join(dir, "corrupt-cache"), source, nil); err == nil || !strings.Contains(err.Error(), "hash mismatch") {
 		t.Fatalf("corrupt embedded package was accepted: %v", err)
 	}
 }
