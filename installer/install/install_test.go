@@ -7,11 +7,11 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/system-config/settings"
 )
 
 func TestDistro(t *testing.T) {
-	if d := ReadDistro(""); d.Name != "blinux" || d.MinimumDisk() != 34 || d.Defaults.Hostname != "blinux" {
+	if d := ReadDistro(""); d.Name != "alinux" || d.MinimumDisk() != 34 || d.Defaults.Hostname != "alinux" {
 		t.Fatal(d)
 	}
 	path := filepath.Join(t.TempDir(), "distro.json")

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // machine is the computer's name and what it runs.

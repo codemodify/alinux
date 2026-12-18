@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"strings"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
-// diskTool changes how blinux keeps its data: encryption and room for hibernation.
+// diskTool changes how the system keeps its data: encryption and room for hibernation.
 const diskTool = "system-update"
 
 type diskState struct {

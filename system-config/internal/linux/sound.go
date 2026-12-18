@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // sound belongs to the user who is logged in, so it runs as that user.

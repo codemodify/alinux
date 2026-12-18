@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 	dbus "goframework.io/system-dbus"
 	"goframework.io/system-dbus/dbustest"
 )

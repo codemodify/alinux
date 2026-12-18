@@ -22,7 +22,7 @@ import (
 )
 
 const Schema = 1
-const Data = "/blinux"
+const Data = "/system-data"
 const Metadata = Data + "/update"
 
 var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log"}
@@ -125,7 +125,7 @@ func durableWrite(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".blinux-write-")
+	f, err := os.CreateTemp(filepath.Dir(path), ".system-write-")
 	if err != nil {
 		return err
 	}

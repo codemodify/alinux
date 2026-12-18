@@ -1,8 +1,8 @@
 [Unit]
-Description=Assess and confirm the selected blinux deployment
+Description=Assess and confirm the selected deployment
 After=systemd-networkd.service systemd-resolved.service getty@tty1.service getty@tty2.service
 Wants=getty@tty2.service
-ConditionPathExists=/usr/lib/blinux/core-id
+ConditionPathExists=/usr/lib/system-update/core-id
 
 [Service]
 Type=oneshot

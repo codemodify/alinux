@@ -1,11 +1,17 @@
-# blinux design
+# alinux design
+
+On 2026-12-17 the owner split the system into three layers, each in its own repository:
+alinux (Arch with system-config, system-update and system-installer), alinux (sandboxes,
+two system copies, encryption, Secure Boot, hibernation, Go) and clinux (the desktop).
+This document comes from the time when alinux and alinux were one; the sandbox part now
+lives in alinux's repository.
 
 Approved by the owner as the starting point, 2026-12-13. The code comes from a
 prototype in the sibling repository `codalinux`.
 
 **State:** steps 1 and 2 work in a virtual machine: install from a window without a
 network, change settings, update, reject a bad update, go back. Nothing has run on a
-physical machine yet. Bluetooth and sound are tested only against stand-ins. CodaLinux
+physical machine yet. Bluetooth and sound are tested only against stand-ins. clinux
 is built on it through a definition file. Printing is tested
 with a stand-in. Disk encryption and hibernation work in a virtual machine. Secure Boot
 works in a virtual machine, with keys of the machine's own.
@@ -20,7 +26,7 @@ works in a virtual machine, with keys of the machine's own.
 6. Small and quick to install: only what a minimal robust system needs, like an
    advanced Arch Linux that anyone could put KDE on by hand (the owner, 2026-12-16).
    Sound, Bluetooth, removable disks, battery and brightness come with a desktop. Only
-   English is built, besides C.UTF-8. Tools nothing in blinux uses (Python, man
+   English is built, besides C.UTF-8. Tools nothing in alinux uses (Python, man
    pages, editors beyond nano) are left for the person to add.
 
 The first version is for the owner and other developers. Simpler interfaces for
@@ -28,7 +34,7 @@ everyday users come later.
 
 ## Two projects
 
-| | blinux | CodaLinux and other spinoffs |
+| | alinux | clinux and other spinoffs |
 |---|---|---|
 | Provides | A complete OS, used from a terminal | A desktop experience on top |
 | System | Install, boot, update, go back | Extra packages and defaults |
@@ -37,7 +43,7 @@ everyday users come later.
 | Installer | Engine, command line, terminal UI | Graphical UI |
 | Desktop | None | Window manager, shell, tools, apps |
 
-blinux works alone and never names a spinoff or a desktop. A spinoff is one
+alinux works alone and never names a spinoff or a desktop. A spinoff is one
 [definition file](distro-format.md) plus its own packages. A small test spinoff
 keeps this true.
 
@@ -73,12 +79,12 @@ previous system after an update was accepted: `system-update back`.
 ### Extra system software
 
 Some software cannot run in a sandbox: graphics drivers, VPNs, printer drivers. The
-user keeps a list of extra Arch packages in `/etc/blinux/extra-packages.txt`. Each update builds them into the new
+user keeps a list of extra Arch packages in `/etc/system-update/extra-packages.txt`. Each update builds them into the new
 system, with the same checks and the same way back.
 
 ### Our own software
 
-Arch does not carry blinux's or a spinoff's programs. Each project publishes them
+Arch does not carry alinux's or a spinoff's programs. Each project publishes them
 as signed packages at a download address. An update takes them together with the
 Arch packages. Until real machines exist, a local folder serves this purpose.
 
@@ -129,7 +135,7 @@ own installed files or reach the user's files without permission.
 the Downloads folder. The user approves the whole list in one step and can change
 it later.
 
-Arch packages do not say what access an app needs. blinux therefore keeps small
+Arch packages do not say what access an app needs. alinux therefore keeps small
 profiles for common apps. For an app without a profile, it proposes access from what
 the package contains. A graphical app, for example, is offered the screen. Nothing
 is granted without approval.
@@ -159,7 +165,7 @@ command line    terminal UI    graphical and web UIs (spinoffs)
   by hand in each interface.
 - **Portable by design.** Settings never mention systemd, file paths or Linux. The
   Linux part is written now. FreeBSD and others are not started until Linux works
-  well. The tool does not depend on the rest of blinux.
+  well. The tool does not depend on the rest of alinux.
 - **It owns every setting**, screens, mouse and keyboard included. A spinoff adds
   interfaces, not settings of its own. The window manager is reached through a small
   adapter, so another one needs only another adapter.
@@ -191,27 +197,27 @@ asks for the disk, the user, the language and whether to encrypt, and shows what
 will be erased before doing anything. Spinoffs may add a graphical UI. Interfaces
 share the approach used by system-config.
 
-## The CodaLinux desktop
+## The clinux desktop
 
-The desktop is designed in the CodaLinux repository. Its direction affects blinux
+The desktop is designed in the clinux repository. Its direction affects alinux
 only through the settings part described above.
 
 - **Window behavior is ours, in Go:** layouts, shortcuts, focus, decorations, shell.
 - **It is written from scratch**, straight to the graphics card, with no other compositor
   underneath (the owner, 2026-12-14). The owner's `worldr` project is the example for
-  that part. The plan is in CodaLinux, `docs/window-manager.md`.
+  that part. The plan is in clinux, `docs/window-manager.md`.
 - **Blur and similar effects are required** (the owner, 2026-12-13).
 - A restart of our window manager should not close the user's apps.
-- It replaced Hyprland in CodaLinux on 2026-12-15. blinux's system-config still drives
-  Hyprland for anyone who installs it on blinux.
+- It replaced Hyprland in clinux on 2026-12-15. alinux's system-config still drives
+  Hyprland for anyone who installs it on alinux.
 
 ## Order of work
 
 | Step | Done when |
 |---|---|
-| 1. blinux alone | In a VM, with no manual steps: install, update, reject a bad update, go back |
+| 1. alinux alone | In a VM, with no manual steps: install, update, reject a bad update, go back |
 | 2. Settings and installer | A terminal user can set up and run the machine without editing a system file |
-| 3. CodaLinux with Hyprland | The owner uses it every day on a real machine |
+| 3. clinux with Hyprland | The owner uses it every day on a real machine |
 | 4. Window manager in Go | It replaces Hyprland on that machine |
 
 The app sandbox changes belong to step 3, when desktop apps are first used daily.

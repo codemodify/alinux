@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // apps is the front of system-sandbox: each user's own sandboxes.

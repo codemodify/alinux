@@ -25,7 +25,7 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 	if err = idOK(d.Kernel); err != nil {
 		return err
 	}
-	inside := filepath.Join(root, "boot/blinux", d.Core)
+	inside := filepath.Join(root, "boot/system", d.Core)
 	if err = os.MkdirAll(inside, 0755); err != nil {
 		return err
 	}
@@ -35,7 +35,7 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 	if err = sandbox(root, "/usr/bin/depmod", "-a", d.Kernel); err != nil {
 		return err
 	}
-	build := []string{"/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/blinux/" + d.Core + "/initramfs-linux.img"}
+	build := []string{"/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/system/" + d.Core + "/initramfs-linux.img"}
 	names := []string{"vmlinuz-linux", "initramfs-linux.img"}
 	signed := withSecureBoot(keys)
 	if signed {
@@ -43,7 +43,7 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 		if err = durableWrite(filepath.Join(inside, "cmdline"), []byte(kernelOptions(*d)+"\n"), 0644); err != nil {
 			return err
 		}
-		build = append(build, "-U", "/boot/blinux/"+d.Core+"/"+ukiName, "--cmdline", "/boot/blinux/"+d.Core+"/cmdline")
+		build = append(build, "-U", "/boot/system/"+d.Core+"/"+ukiName, "--cmdline", "/boot/system/"+d.Core+"/cmdline")
 		names = append(names, ukiName)
 	}
 	if err = sandbox(root, build...); err != nil {
@@ -57,7 +57,7 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 			return err
 		}
 	}
-	dst := filepath.Join(esp, "blinux", d.Core)
+	dst := filepath.Join(esp, "system", d.Core)
 	if filepath.Clean(dst) != filepath.Clean(inside) {
 		if err = copyTree(inside, dst); err != nil {
 			return err
@@ -77,21 +77,21 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 func entryText(d Deployment) string {
 	name := d.Name
 	if name == "" {
-		name = "blinux"
+		name = "alinux"
 	}
 	if d.BootHashes[ukiName] != "" {
-		return fmt.Sprintf("title %s %s\nefi /blinux/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
+		return fmt.Sprintf("title %s %s\nefi /system/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
 	}
-	return fmt.Sprintf("title %s %s\nlinux /blinux/%s/vmlinuz-linux\ninitrd /blinux/%s/initramfs-linux.img\noptions %s\n", name, d.ID, d.Core, d.Core, kernelOptions(d))
+	return fmt.Sprintf("title %s %s\nlinux /system/%s/vmlinuz-linux\ninitrd /system/%s/initramfs-linux.img\noptions %s\n", name, d.ID, d.Core, d.Core, kernelOptions(d))
 }
 
 // kernelOptions is a system's kernel command line. It is the same for its trial and
 // once it is accepted, as a signed image holds it.
 func kernelOptions(d Deployment) string {
-	return fmt.Sprintf("root=PARTUUID=%s ro rootfstype=ext4 panic=30 blinux.deployment=%s blinux.core=%s blinux.state=%s console=tty0 console=ttyS0,115200", d.PartUUID, d.ID, d.Core, d.StateOrCore())
+	return fmt.Sprintf("root=PARTUUID=%s ro rootfstype=ext4 panic=30 system.deployment=%s system.core=%s system.state=%s console=tty0 console=ttyS0,115200", d.PartUUID, d.ID, d.Core, d.StateOrCore())
 }
 func writeBootEntry(esp string, d Deployment) error {
-	return durableWrite(filepath.Join(esp, "loader/entries", "blinux-"+d.ID+".conf"), []byte(entryText(d)), 0644)
+	return durableWrite(filepath.Join(esp, "loader/entries", "system-"+d.ID+".conf"), []byte(entryText(d)), 0644)
 }
 
 func publishTrial(s Store, i Installation, d Deployment) error {
@@ -129,7 +129,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if len(d.BootHashes) < 2 || len(d.BootHashes) > 3 || d.BootHashes["vmlinuz-linux"] == "" || d.BootHashes["initramfs-linux.img"] == "" || len(d.BootHashes) == 3 && d.BootHashes[ukiName] == "" {
 		return errors.New("incomplete verified boot artifact manifest")
 	}
-	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/blinux", d.Core)
+	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/system", d.Core)
 	if exists(bootSource) {
 		if err = bootPublicationSpace(bootSource); err != nil {
 			return err
@@ -138,8 +138,8 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 		return err
 	}
 	for name, want := range d.BootHashes {
-		p := filepath.Join("/boot/blinux", d.Core, name)
-		src := filepath.Join(s.Root, "operations", d.ID, "boot/blinux", d.Core, name)
+		p := filepath.Join("/boot/system", d.Core, name)
+		src := filepath.Join(s.Root, "operations", d.ID, "boot/system", d.Core, name)
 		if !exists(src) {
 			src = p
 		}
@@ -174,7 +174,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 		return err
 	}
 	if o.OneShot != "" && o.OneShot != entryID(st.Pending) {
-		return errors.New("another boot is selected outside blinux; previous selection retained")
+		return errors.New("another boot is selected outside system-update; previous selection retained")
 	}
 	j := bootJournal{Kind: "publishing", Target: d.ID, Confirmed: st.Confirmed, PreviousPending: st.Pending, PreviousFallback: st.Fallback, BootID: o.BootID}
 	if err = writeJSON(journalPath(s), j); err != nil {
@@ -225,7 +225,7 @@ func healthChecks(s Store) (Deployment, error) {
 		}
 	}
 	for _, p := range []string{"/etc", "/var", "/home", "/srv"} {
-		f, err := os.CreateTemp(p, ".blinux-health-")
+		f, err := os.CreateTemp(p, ".system-health-")
 		if err != nil {
 			return d, fmt.Errorf("required writable state %s: %w", p, err)
 		}
@@ -241,7 +241,7 @@ func healthChecks(s Store) (Deployment, error) {
 		}
 	}
 	if _, err = output("/usr/bin/sudo", "-V"); err != nil {
-		return d, errors.New("terminal administration blinux is incomplete")
+		return d, errors.New("terminal administration is incomplete")
 	}
 	if _, err = output("/usr/lib/system-sandbox/system-sandbox", "--help"); err != nil {
 		return d, errors.New("sandbox controller cannot start with the selected core libraries")
@@ -271,14 +271,14 @@ func healthChecks(s Store) (Deployment, error) {
 			return d, fmt.Errorf("account %s cannot write its home", fields[0])
 		}
 	}
-	if err = extraHealthChecks(healthDirectory, 0, cmdline()["blinux.verify"] != "", healthCheckTimeout); err != nil {
+	if err = extraHealthChecks(healthDirectory, 0, cmdline()["system.verify"] != "", healthCheckTimeout); err != nil {
 		return d, err
 	}
 	return d, nil
 }
 
 func health() error {
-	if cmdline()["blinux.verify"] != "" {
+	if cmdline()["system.verify"] != "" {
 		return nil
 	}
 	s := Store{Metadata}
@@ -304,7 +304,7 @@ func health() error {
 		time.Sleep(2 * time.Second)
 	}
 	if err != nil {
-		if st.Pending == cmdline()["blinux.deployment"] && st.Confirmed != st.Pending {
+		if st.Pending == cmdline()["system.deployment"] && st.Confirmed != st.Pending {
 			return failTrial(s, &st, err)
 		}
 		return err
@@ -355,7 +355,7 @@ func health() error {
 	if err = removeDurable(trialPath(s)); err != nil {
 		return err
 	}
-	fmt.Println("blinux deployment healthy and confirmed:", d.ID)
+	fmt.Println("deployment healthy and confirmed:", d.ID)
 	return markBootHealthy(d.ID)
 }
 
@@ -402,8 +402,8 @@ func rebootFallback(id string, cause error) error {
 // machines without a working hardware watchdog cannot recover every kernel hang.
 func watchdog() error {
 	c := cmdline()
-	current := c["blinux.deployment"]
-	if c["blinux.verify"] != "" || current == "" {
+	current := c["system.deployment"]
+	if c["system.verify"] != "" || current == "" {
 		return nil
 	}
 	if b, err := os.ReadFile("/run/system-update/healthy"); err == nil && strings.TrimSpace(string(b)) == current {
@@ -446,9 +446,9 @@ func watchdog() error {
 // trialFallback returns the confirmed system while another one is being tried,
 // or nothing when the confirmed system itself is running.
 func trialFallback(entry, current string) (string, error) {
-	id := strings.TrimSuffix(strings.TrimPrefix(entry, "blinux-"), ".conf")
+	id := strings.TrimSuffix(strings.TrimPrefix(entry, "system-"), ".conf")
 	if entryID(id) != entry || idOK(id) != nil {
-		return "", errors.New("the default boot entry does not belong to blinux")
+		return "", errors.New("the default boot entry does not belong to system-update")
 	}
 	if id == current {
 		return "", nil
@@ -457,7 +457,7 @@ func trialFallback(entry, current string) (string, error) {
 }
 
 func guestVerify() error {
-	if cmdline()["blinux.verify"] == "" {
+	if cmdline()["system.verify"] == "" {
 		return errors.New("guest verification is available only in the isolated verifier VM")
 	}
 	s := Store{Metadata}
@@ -465,6 +465,6 @@ func guestVerify() error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("BLINUX_VERIFIED %s %s\n", d.ID, cmdline()["blinux.verify"])
+	fmt.Printf("SYSTEM_VERIFIED %s %s\n", d.ID, cmdline()["system.verify"])
 	return nil
 }

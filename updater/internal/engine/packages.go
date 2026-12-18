@@ -106,7 +106,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 		}
 	}
 	if cache == "" {
-		cache = os.Getenv("BLINUX_PACKAGE_CACHE")
+		cache = os.Getenv("ALINUX_PACKAGE_CACHE")
 	}
 	if cache == "" {
 		cache = "/var/cache/system-update/packages"
@@ -130,7 +130,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	if err != nil {
 		return nil, err
 	}
-	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[blinux]\nSigLevel = Required\nServer = " + distro.server() + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
+	conf := "[options]\nArchitecture = x86_64\nParallelDownloads = 5\nDisableDownloadTimeout\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\nDownloadUser = root\n[system]\nSigLevel = Required\nServer = " + distro.server() + "\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n"
 	if err = durableWrite(filepath.Join(work, "pacman.conf"), []byte(conf), 0600); err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ var Languages = []string{"en_US.UTF-8"}
 // buildLanguages compiles the languages of a new system into it.
 func buildLanguages(root string) error {
 	var list strings.Builder
-	list.WriteString("# The languages built into this system, by blinux's updater.\n")
+	list.WriteString("# The languages built into this system, by system-update.\n")
 	for _, l := range Languages {
 		list.WriteString(l + " " + l[strings.LastIndexByte(l, '.')+1:] + "\n")
 	}
@@ -432,7 +432,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = buildBoot(stage, filepath.Join(work, "boot"), secureBootKeys, d); err != nil {
 		return err
 	}
-	if err = bootPublicationSpace(filepath.Join(work, "boot/blinux", d.Core)); err != nil {
+	if err = bootPublicationSpace(filepath.Join(work, "boot/system", d.Core)); err != nil {
 		return err
 	}
 	varPath := filepath.Join(Data, "state/cores", d.StateOrCore(), "var")
@@ -452,7 +452,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 			return err
 		}
 	}
-	if err = writeAccountAdditions(filepath.Join(work, "account-blinux"), filepath.Join(stage, "etc"), filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions")); err != nil {
+	if err = writeAccountAdditions(filepath.Join(work, "account-system"), filepath.Join(stage, "etc"), filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions")); err != nil {
 		return err
 	}
 	for _, p := range sharedVarPaths {
@@ -497,7 +497,7 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = phase(s, st, "writing inactive core"); err != nil {
 		return err
 	}
-	if err = run("mkfs.ext4", "-F", "-L", "blinux-"+d.Slot, dev); err != nil {
+	if err = run("mkfs.ext4", "-F", "-L", "system-"+d.Slot, dev); err != nil {
 		return err
 	}
 	mountpoint := filepath.Join(work, "mounted")

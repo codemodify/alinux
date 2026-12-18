@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // fakeDesktop shows whatever is asked.

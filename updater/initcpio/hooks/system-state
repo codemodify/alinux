@@ -1,0 +1,124 @@
+#!/usr/bin/ash
+# Before any partition is mounted: open the encrypted data, then continue a
+# hibernated machine. Resuming with mounted partitions would damage them.
+run_hook() {
+    system_locked=$(system_find_data) || return 0
+    if cryptsetup isLuks "$system_locked" 2>/dev/null; then
+        system_unlock "$system_locked"
+    fi
+    # Reads what systemd left in the firmware, and does nothing without it.
+    /usr/lib/systemd/systemd-hibernate-resume || true
+}
+
+# The data partition on the disk of the chosen system. Another disk may have one too.
+system_find_data() {
+    system_system=$(resolve_device "$root") || return 1
+    system_disk=$(readlink -f "/sys/class/block/${system_system##*/}/..")
+    for system_part in "$system_disk"/*/uevent; do
+        if grep -qx 'PARTNAME=system-data' "$system_part" 2>/dev/null; then
+            system_name=$(sed -n 's/^DEVNAME=//p' "$system_part")
+            echo "/dev/$system_name"
+            return 0
+        fi
+    done
+    return 1
+}
+
+system_unlock() {
+    system_screen=/dev/tty1
+    [ -c "$system_screen" ] || system_screen=/dev/console
+    # The keyboard layout is kept with the lock, as token 7.
+    system_layout=$(cryptsetup token export --token-id 7 "$1" 2>/dev/null | sed -n 's/.*"layout" *: *"\([A-Za-z0-9_.@-]*\)".*/\1/p')
+    kbd_mode -u -C "$system_screen" 2>/dev/null
+    [ -z "$system_layout" ] || loadkeys -q -u -C "$system_screen" "$system_layout" >/dev/null 2>&1
+    echo 4 > /proc/sys/kernel/printk
+    echo 'The disk waits for its password, on the screen.' > /dev/console
+    printf '\033c\n  This machine is encrypted.\n\n' > "$system_screen"
+    while :; do
+        printf '  Disk password: ' > "$system_screen"
+        IFS= read -rs system_password < "$system_screen"
+        printf '\n  One moment...\n' > "$system_screen"
+        if printf '%s' "$system_password" | cryptsetup open --type luks --key-file=- "$1" system-data >/dev/null 2>&1; then
+            unset system_password
+            printf '\033c' > "$system_screen"
+            return 0
+        fi
+        printf '\n  That is not the password. Try again.\n\n' > "$system_screen"
+    done
+}
+
+run_latehook() {
+    if ! system_mount_state; then
+        err 'system state could not be mounted. Rebooting to the protected fallback.'
+        reboot -f
+        # Never continue switch_root with factory accounts or missing state.
+        while :; do sleep 3600; done
+    fi
+}
+system_mount_state() {
+    system_root="${newroot:-/new_root}"
+    [ -f "${system_root}/usr/lib/system-update/core-id" ] || return 0
+    system_core=$(cat "${system_root}/usr/lib/system-update/core-id")
+    system_state_id="$system_core"
+    for system_arg in $(cat /proc/cmdline); do
+        case "$system_arg" in system.state=*) system_state_id="${system_arg#system.state=}";; esac
+    done
+    system_data_uuid=$(cat "${system_root}/usr/lib/system-update/data-partuuid")
+    case "$system_core" in ''|*[!a-zA-Z0-9._-]*) err 'Invalid system core identity'; return 1;; esac
+    case "$system_state_id" in ''|*[!a-zA-Z0-9._-]*) err 'Invalid system state identity'; return 1;; esac
+    case "$system_data_uuid" in ''|*[!a-fA-F0-9-]*) err 'Invalid system data identity'; return 1;; esac
+    system_data="/dev/disk/by-partuuid/${system_data_uuid}"
+    if [ -b /dev/mapper/system-data ]; then
+        [ "$(readlink -f "$system_data")" = "$(readlink -f "$system_locked")" ] || { err 'The opened data belongs to another system'; return 1; }
+        system_data=/dev/mapper/system-data
+    fi
+    mount -t ext4 -o rw "$system_data" "${system_root}/system-data" || return 1
+    system_state="${system_root}/system-data/state"
+    [ -d "${system_state}/cores/${system_state_id}/var/lib/pacman" ] || { err 'system generation state is missing'; return 1; }
+    system_merge_accounts || return 1
+    mount -t overlay overlay -o "lowerdir=${system_root}/etc,upperdir=${system_state}/etc-overrides,workdir=${system_state}/etc-work,index=off,metacopy=off" "${system_root}/etc" || return 1
+    mount --bind "${system_state}/cores/${system_state_id}/var" "${system_root}/var" || return 1
+    mount --bind "${system_root}/system-data/home" "${system_root}/home" || return 1
+    mount --bind "${system_root}/system-data/srv" "${system_root}/srv" || return 1
+    for system_shared in lib/iwd lib/bluetooth lib/systemd/rfkill lib/system-config log; do
+        mount --bind "${system_state}/shared/var/${system_shared}" "${system_root}/var/${system_shared}" || return 1
+    done
+    # These directories are owned by the immutable root. Runtime content is tmpfs.
+    mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs "${system_root}/tmp" || return 1
+    mount -o remount,ro "${system_root}" || return 1
+}
+
+system_merge_accounts() {
+    # Validate the complete additive merge before touching any persistent file.
+    # Keep existing credentials and identities; never append into live passwd.
+    system_additions=0
+    for system_accounts in passwd shadow group gshadow; do
+        system_old="${system_state}/etc-overrides/${system_accounts}"
+        system_new="${system_state}/cores/${system_state_id}/account-additions/${system_accounts}"
+        [ -f "$system_old" ] && [ -f "$system_new" ] || return 1
+        case "$system_accounts" in passwd|group)
+            awk -F: 'NR==FNR {names[$1]=$3; ids[$3]=$1; next} {if ($3 !~ /^[0-9]+$/) exit 1; if (($1 in names) && names[$1]!=$3) exit 1; if (!($1 in names) && ($3 in ids) && ids[$3]!=$1) exit 1; ids[$3]=$1}' "$system_old" "$system_new" || return 1
+            ;;
+        esac
+        system_missing=$(awk -F: 'NR==FNR {names[$1]=1; next} !($1 in names) {print $1}' "$system_old" "$system_new") || return 1
+        [ -z "$system_missing" ] || system_additions=1
+    done
+    # A confirmed generation with no account additions must boot even if data
+    # has run out of free blocks/inodes; do not rewrite identical account files.
+    [ "$system_additions" = 1 ] || return 0
+    for system_accounts in passwd shadow group gshadow; do
+        system_old="${system_state}/etc-overrides/${system_accounts}"
+        system_new="${system_state}/cores/${system_state_id}/account-additions/${system_accounts}"
+        system_tmp="${system_old}.system-new"
+        cp -p "$system_old" "$system_tmp" || return 1
+        awk -F: 'NR==FNR {names[$1]=1; next} !($1 in names) {print; names[$1]=1}' "$system_old" "$system_new" >> "$system_tmp" || return 1
+        sync -f "$system_tmp" || return 1
+    done
+    # Each rename is atomic. Publishing passwd last ensures a newly visible
+    # login identity already has its shadow and primary group records.
+    for system_accounts in group gshadow shadow passwd; do
+        system_old="${system_state}/etc-overrides/${system_accounts}"
+        mv -f "${system_old}.system-new" "$system_old" || return 1
+        sync -f "${system_state}/etc-overrides" || return 1
+    done
+}

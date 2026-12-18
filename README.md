@@ -1,13 +1,17 @@
-# blinux
+# alinux
 
-An Arch-based operating system that is hard to break. It is used from a terminal, and
-desktop distributions such as CodaLinux are built on top of it.
+Arch Linux, as close to it as possible, with the few tools that make it easy to
+install and keep: a settings tool, an update tool and an installer. For servers, cloud
+machines, containers, and as the base of the other layers.
 
-- The disk holds two complete, read-only systems. An update builds the one that is not
-  in use, checks it in a virtual machine, and tries it once at the next restart. If
-  anything fails, the machine stays on the system that works.
-- `system-update back` returns to the system used before the last update.
-- Apps are installed into sandboxes, separate from the system.
+| Layer | Adds | Repository |
+|---|---|---|
+| alinux | `system-config`, `system-update`, `system-installer` | this one |
+| blinux | sandboxes, two system copies checked in a VM, encryption, Secure Boot, hibernation, Go | [blinux](https://github.com/codemodify/blinux) |
+| clinux | the desktop, Terminal, App Katalog | [clinux](https://github.com/codemodify/clinux) |
+
+The tools here serve every layer. Each partition and folder they manage carries the
+tool's name: `system-esp`, `system-a`, `system-b`, `system-data`.
 
 This is an early version for its developers. Do not install it on a disk whose
 contents matter. The design and its state are in [design.md](design.md).
@@ -23,9 +27,8 @@ contents matter. The design and its state are in [design.md](design.md).
 | `sudo system-update` | Prepare the latest system for the next restart |
 | `sudo system-update back` | Return to the previous system |
 | `system-update status` | Show the systems on this machine |
-| `system-sandbox` | Install and run sandboxed apps, see [docs/sandbox.md](docs/sandbox.md) |
 
-Arch packages that cannot run in a sandbox, such as drivers, are added with
+Extra Arch packages, such as drivers, are added with
 `system-config do updates add name=PACKAGE`. The next update builds them into the new system.
 
 ## Layout
@@ -33,21 +36,19 @@ Arch packages that cannot run in a sandbox, such as drivers, are added with
 | Folder | Contents |
 |---|---|
 | `updater/` | Install, update and boot selection |
-| `sandbox/` | Sandboxed apps |
 | `system-config/` | Settings: the engine, the Linux part, command line and window |
 | `installer/` | The installer window and command |
 | `packages/` | Arch packages in the system and on the installer image |
-| `packaging/` | How blinux's own software becomes pacman packages |
+| `packaging/` | How alinux's own software becomes pacman packages |
 | `iso/` | The installer image |
 | `scripts/` | Builds and VM tests |
 
 ## Build and test
 
-Needs an Arch machine with `archiso`, Go and `libseccomp`. Nothing runs as root.
+Needs an Arch machine with `archiso` and Go. Nothing runs as root.
 
 ```sh
 (cd updater && go vet ./... && go test -race ./...)
-(cd sandbox && go vet ./... && go test -race ./...)
 (cd system-config && go vet ./... && go test -race ./...)
 (cd installer && go vet ./... && go test -race ./...)
 
@@ -60,7 +61,7 @@ takes 12G of memory (and runs another inside it): give the command at least 14G.
 ```sh
 scripts/build-iso.sh --arch-date 2026-11-22
 scripts/qemu-generation-e2e.py --iso build/out/*.iso --out build/e2e \
-  --blinux-date 2026-11-22 --update-date 2026-12-12
+  --system-date 2026-11-22 --update-date 2026-12-12
 ```
 
 The settings test installs through the installer window, then changes settings from the
@@ -74,11 +75,11 @@ scripts/qemu-settings-e2e.py --iso build/out/*.iso --out build/settings
 `$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.sh` writes the
 `go.work` files for it.
 
-A distribution built on blinux is one file, see [distro-format.md](distro-format.md).
+A distribution built on alinux or blinux is one file, see [distro-format.md](distro-format.md).
 `scripts/build-iso.sh` and both VM tests accept it with `--distro`.
 
 The build signs packages with a development key that it creates in `.dev-key`. That
 folder is never committed, and the key is not meant for public releases.
-`BLINUX_SIGNING_HOME` names the GnuPG folder of another key, a release key, which
+`ALINUX_SIGNING_HOME` names the GnuPG folder of another key, a release key, which
 the build then signs with; it never creates one there. Machines follow an update channel
 when the definition file names one (`source`).

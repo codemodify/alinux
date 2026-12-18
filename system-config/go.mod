@@ -1,4 +1,4 @@
-module github.com/codemodify/blinux/system-config
+module github.com/codemodify/alinux/system-config
 
 go 1.27.0
 

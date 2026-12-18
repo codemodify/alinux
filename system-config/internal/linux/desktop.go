@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codemodify/blinux/system-config/engine"
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/system-config/engine"
+	"github.com/codemodify/alinux/system-config/settings"
 )
 
 // desktop is the program that draws the screens and reads the mouse and keyboard.

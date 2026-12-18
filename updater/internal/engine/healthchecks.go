@@ -13,7 +13,7 @@ import (
 )
 
 // healthDirectory holds extra checks supplied by a spinoff's packages, such as
-// "the desktop started". blinux itself never names a desktop.
+// "the desktop started". system-update itself never names a desktop.
 const healthDirectory = "/usr/lib/system-update/health.d"
 
 const healthCheckTimeout = 60 * time.Second

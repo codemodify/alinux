@@ -63,16 +63,45 @@ func TestNewerDefinitionOnAMachine(t *testing.T) {
 	}
 }
 
-func TestNoDistroIsblinux(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "distro.json")
+func TestNoDistroIsALayer(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "distro.json")
 	d, err := readDistro(path)
-	if err != nil || d.ID != "blinux" || !strings.Contains(d.osRelease(), "ID=blinux\n") {
+	if err != nil || d.ID != "alinux" || !strings.Contains(d.osRelease(), "ID=alinux\nID_LIKE=\"arch\"\n") {
 		t.Fatal(d, err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "layer"), []byte("blinux\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if d, err = readDistro(path); err != nil || d.ID != "blinux" || !strings.Contains(d.osRelease(), "ID=blinux\nID_LIKE=\"alinux arch\"\n") {
+		t.Fatal(d, err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "layer"), []byte("clinux\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = readDistro(path); err == nil {
+		t.Fatal("only a layer may be named in the layer file")
 	}
 	if err = os.WriteFile(path, []byte("{"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = readDistro(path); err == nil {
-		t.Fatal("a damaged definition must stop an update, not turn the system into blinux")
+		t.Fatal("a damaged definition must stop an update, not turn the system into a layer")
+	}
+}
+
+func TestParent(t *testing.T) {
+	d, err := parseDistro([]byte(`{"format":1,"id":"c","name":"C","packages":[]}`))
+	if err != nil || d.Parent != "alinux" || !strings.Contains(d.osRelease(), "ID_LIKE=\"alinux arch\"") {
+		t.Fatal(d, err)
+	}
+	d, err = parseDistro([]byte(`{"format":1,"id":"c","name":"C","parent":"blinux","packages":[]}`))
+	if err != nil || !strings.Contains(d.osRelease(), "ID_LIKE=\"blinux alinux arch\"") {
+		t.Fatal(d, err)
+	}
+	for _, parent := range []string{"c", "clinux", "arch"} {
+		if _, err = parseDistro([]byte(`{"format":1,"id":"c","name":"C","parent":"` + parent + `","packages":[]}`)); err == nil {
+			t.Fatal("a parent that is not a layer:", parent)
+		}
 	}
 }

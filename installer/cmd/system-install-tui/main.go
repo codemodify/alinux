@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/blinux/installer/install"
+	"github.com/codemodify/alinux/installer/install"
 	ui "goframework.io/terminal-ui"
 )
 

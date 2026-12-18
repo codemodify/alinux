@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // updates is the front of system-update. Machines without it have no such area.
 type updates struct{ h *Host }
 
-const extraFile = "etc/blinux/extra-packages.txt"
+const extraFile = "etc/system-update/extra-packages.txt"
 
 func (updates) About() Area {
 	return Area{ID: "updates", Title: "System updates", Help: "New versions, going back, and extra system software"}

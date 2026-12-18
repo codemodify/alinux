@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codemodify/blinux/system-config/engine"
+	"github.com/codemodify/alinux/system-config/engine"
 )
 
 // Setting the clock back must not change which change is the newest.

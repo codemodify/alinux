@@ -1,0 +1,11 @@
+[Unit]
+Description=Disk space for hibernation
+ConditionPathExists=/system-data/swap/hibernation
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/swapon /system-data/swap/hibernation
+ExecStop=/usr/bin/swapoff /system-data/swap/hibernation
+TimeoutStopSec=5min

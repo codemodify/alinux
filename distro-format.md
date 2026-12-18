@@ -7,21 +7,22 @@ scripts/build-iso.sh --distro distro.json --packages DIR   # DIR: the spinoff's 
 ```
 
 The build makes one more package, named after `id`. It holds this file and depends on
-`blinux` and on `packages`. An installed system is that package with all it depends on,
+its `parent` layer and on `packages`. An installed system is that package with all it depends on,
 so an update also brings a changed definition.
 
-A spinoff keeps one `distro.json` at the root of its repository. blinux uses it to
+A spinoff keeps one `distro.json` at the root of its repository. system-update uses it to
 build the installer image and to update installed machines.
 
 ```json
 {
   "format": 1,
-  "id": "codalinux",
-  "name": "CodaLinux",
-  "packages": ["codalinux-desktop"],
+  "id": "clinux",
+  "name": "clinux",
+  "parent": "blinux",
+  "packages": ["clinux-desktop"],
   "start": "graphical",
   "disk": { "system_gib": 12 },
-  "defaults": { "hostname": "coda", "language": "en_US.UTF-8" }
+  "defaults": { "hostname": "clinux", "language": "en_US.UTF-8" }
 }
 ```
 
@@ -30,8 +31,9 @@ build the installer image and to update installed machines.
 | `format` | Yes | Version of this format. Currently 1. |
 | `id` | Yes | Lowercase letters, digits and hyphens |
 | `name` | Yes | Name shown to users |
-| `packages` | Yes | Packages added to blinux's own. May be empty. |
-| `source.url` | With `source` | The update channel: the http or https address of the signed repository that `scripts/build-packages.sh` makes (its `build/repository`, published as it is). Updates take blinux's and the spinoff's packages from there. Without `source`, they take them from the copy the installer left on the machine. |
+| `parent` | No | The layer the spinoff is made on: `alinux` (default) or `blinux`. Its package is a dependency, and `/etc/os-release` names it in `ID_LIKE`. |
+| `packages` | Yes | Packages added to the parent layer's. May be empty. |
+| `source.url` | With `source` | The update channel: the http or https address of the signed repository that `scripts/build-packages.sh` makes (its `build/repository`, published as it is). Updates take the layers' and the spinoff's packages from there. Without `source`, they take them from the copy the installer left on the machine. |
 | `source.key` | With `source` | Fingerprint of the key that signs the channel (`scripts/build-packages.sh --print-key`). The build refuses another. |
 | `start` | No | `terminal` (default) or `graphical` |
 | `installer.packages` | With `installer` | Packages the spinoff's own installer needs on the installer image. Machines do not get them. |
@@ -42,8 +44,8 @@ build the installer image and to update installed machines.
 Rules:
 
 - An unknown field is an error.
-- A spinoff's own package cannot have the name of an Arch or blinux package.
-- A spinoff cannot remove a blinux package.
+- A spinoff's own package cannot have the name of an Arch or layer package.
+- A spinoff cannot remove a layer's package.
 - The file holds no scripts and no secrets.
 - An own installer asks what `system-install` needs and runs it. A Go one can share
   `installer/install` with the terminal installer: the questions, their checks, and the

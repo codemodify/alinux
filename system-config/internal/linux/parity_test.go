@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 func TestShell(t *testing.T) {

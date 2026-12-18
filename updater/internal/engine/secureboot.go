@@ -21,7 +21,7 @@ import (
 const secureBootKeys = Data + "/secure-boot"
 
 const (
-	ukiName        = "blinux.efi"
+	ukiName        = "system.efi"
 	globalVariable = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 )
 
@@ -38,7 +38,7 @@ const secureBootUsage = `Usage: system-update secure-boot [status [--json]|enrol
 // sbctl runs sbctl with the keys in dir, wherever the caller sees them: the
 // installer reaches the data part elsewhere than the running system does.
 func sbctl(dir string, args ...string) error {
-	work, err := os.MkdirTemp("", "blinux-sbctl-")
+	work, err := os.MkdirTemp("", "system-sbctl-")
 	if err != nil {
 		return err
 	}
@@ -107,9 +107,9 @@ func readSecureBootStatus() (secureBootStatus, error) {
 	if s.Enforced, err = efiVariable("SecureBoot"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return s, err
 	}
-	core, err := os.ReadFile("/usr/lib/blinux/core-id")
+	core, err := os.ReadFile("/usr/lib/system-update/core-id")
 	if err == nil {
-		s.Signed = exists(filepath.Join("/boot/blinux", strings.TrimSpace(string(core)), ukiName))
+		s.Signed = exists(filepath.Join("/boot/system", strings.TrimSpace(string(core)), ukiName))
 	}
 	return s, nil
 }

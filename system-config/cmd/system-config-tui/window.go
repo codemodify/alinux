@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/codemodify/blinux/system-config/engine"
-	"github.com/codemodify/blinux/system-config/form"
-	"github.com/codemodify/blinux/system-config/rpc"
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/system-config/engine"
+	"github.com/codemodify/alinux/system-config/form"
+	"github.com/codemodify/alinux/system-config/rpc"
+	"github.com/codemodify/alinux/system-config/settings"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
 )

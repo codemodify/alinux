@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 func TestDirect(t *testing.T) {

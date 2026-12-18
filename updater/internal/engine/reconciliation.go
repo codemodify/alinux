@@ -39,7 +39,7 @@ func entryID(id string) string {
 	if id == "" {
 		return ""
 	}
-	return "blinux-" + id + ".conf"
+	return "system-" + id + ".conf"
 }
 func (firmwareSelection) setOneShot(id string) error {
 	return run("bootctl", "--esp-path=/boot", "set-oneshot", entryID(id))
@@ -118,7 +118,7 @@ func checkDefaultSelection(expected string) error {
 		return err
 	}
 	if configured != expected {
-		return errors.New("loader.conf default differs from blinux's confirmed deployment")
+		return errors.New("loader.conf default differs from the confirmed deployment")
 	}
 	firmware, err := readLoaderEntryVariable("Default")
 	if errors.Is(err, os.ErrNotExist) {
@@ -128,7 +128,7 @@ func checkDefaultSelection(expected string) error {
 		return err
 	}
 	if firmware != expected {
-		return errors.New("firmware default differs from blinux's confirmed deployment")
+		return errors.New("firmware default differs from the confirmed deployment")
 	}
 	return nil
 }
@@ -140,9 +140,9 @@ func observeBoot() (bootObservation, error) {
 		return o, err
 	}
 	o.BootID = strings.TrimSpace(string(b))
-	o.Running = cmdline()["blinux.deployment"]
+	o.Running = cmdline()["system.deployment"]
 	if o.BootID == "" || o.Running == "" {
-		return o, errors.New("blinux boot identity is unavailable")
+		return o, errors.New("the boot identity is unavailable")
 	}
 	o.OneShot, err = readLoaderEntryVariable("OneShot")
 	if errors.Is(err, os.ErrNotExist) {

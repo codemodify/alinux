@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
-iso_name="blinux"
-iso_label="BLINUX_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher="blinux <https://github.com/codemodify/blinux>"
-iso_application="blinux installer"
+iso_name="alinux"
+iso_label="ALINUX_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
+iso_publisher="alinux <https://github.com/codemodify/alinux>"
+iso_application="alinux installer"
 iso_version="$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y.%m.%d)"
-install_dir="blinux"
+install_dir="alinux"
 buildmodes=('iso')
 bootmodes=('uefi.systemd-boot')
 pacman_conf="pacman.conf"

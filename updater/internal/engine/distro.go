@@ -15,11 +15,13 @@ import (
 
 // Distro is a spinoff's definition, see distro-format.md. scripts/build-packages.sh
 // turns it into a package named after the spinoff, which holds the definition and
-// depends on "blinux" and on the spinoff's packages. A system is that package.
+// depends on its parent layer and on the spinoff's packages. A system is that package.
 type Distro struct {
-	Format   int           `json:"format"`
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
+	Format int    `json:"format"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	// Parent is the layer the spinoff is made on: alinux (the default) or blinux.
+	Parent   string        `json:"parent,omitempty"`
 	Packages []string      `json:"packages"`
 	Source   *DistroSource `json:"source,omitempty"`
 	Start    string        `json:"start,omitempty"`
@@ -62,7 +64,7 @@ var (
 	validSourceKey = regexp.MustCompile(`^[0-9A-F]{40}$`)
 )
 
-// server is where updates take blinux's and the spinoff's own packages: the update
+// server is where updates take the layers' and the spinoff's own packages: the update
 // channel, or else the copy the installer left on the machine.
 func (d Distro) server() string {
 	if d.Source != nil {
@@ -72,8 +74,8 @@ func (d Distro) server() string {
 }
 
 const (
-	distroFile      = "usr/lib/blinux/distro.json"   // in an installed system
-	imageDistroFile = "usr/share/blinux/distro.json" // on the installer image
+	distroFile      = "usr/lib/system-update/distro.json"   // in an installed system
+	imageDistroFile = "usr/share/system-update/distro.json" // on the installer image
 )
 
 var (
@@ -82,11 +84,22 @@ var (
 	validDistroName  = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._+-]{0,59}$`)
 )
 
-// readDistro reads a system's definition. Without one it is blinux itself.
+// layers are the systems spinoffs are made on, each with the one below it.
+var layers = map[string]string{"alinux": "", "blinux": "alinux"}
+
+// readDistro reads a system's definition. Without one the system is a layer itself:
+// the one the file "layer" next to it names, written by that layer's package, or alinux.
 func readDistro(path string) (Distro, error) {
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		d := Distro{Format: 1, ID: "blinux", Name: "blinux"}
+		id := "alinux"
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "layer")); err == nil {
+			id = strings.TrimSpace(string(b))
+		}
+		if _, ok := layers[id]; !ok {
+			return Distro{}, fmt.Errorf("%q is not a layer", id)
+		}
+		d := Distro{Format: 1, ID: id, Name: id, Parent: layers[id]}
 		return d, d.complete()
 	}
 	if err != nil {
@@ -117,8 +130,14 @@ func readDefinition(text []byte, strict bool) (Distro, error) {
 	if _, err := decoder.Token(); err != io.EOF {
 		return d, errors.New("there is text after the definition")
 	}
-	if d.ID == "alinux" || d.ID == "blinux" { // the layers below a spinoff
+	if _, ok := layers[d.ID]; ok {
 		return d, fmt.Errorf("the id %q is a layer's own", d.ID)
+	}
+	if d.Parent == "" {
+		d.Parent = "alinux"
+	}
+	if _, ok := layers[d.Parent]; !ok {
+		return d, errors.New("parent is alinux or blinux")
 	}
 	if d.Packages == nil {
 		return d, errors.New("packages is missing")
@@ -186,11 +205,14 @@ func (d *Distro) complete() error {
 // minimumDisk is room for the boot partition, both systems and 9 GiB of data.
 func (d Distro) minimumDisk() int64 { return int64(1+2*d.Disk.SystemGiB+9) << 30 }
 
+// osRelease names the system, and the layers below it down to Arch.
 func (d Distro) osRelease() string {
-	if d.ID == "blinux" {
-		return "NAME=\"blinux\"\nID=blinux\nID_LIKE=arch\nPRETTY_NAME=\"blinux\"\n"
+	like := []string{}
+	for p := d.Parent; p != ""; p = layers[p] {
+		like = append(like, p)
 	}
-	return fmt.Sprintf("NAME=%q\nID=%s\nID_LIKE=\"blinux arch\"\nPRETTY_NAME=%q\n", d.Name, d.ID, d.Name)
+	like = append(like, "arch")
+	return fmt.Sprintf("NAME=%q\nID=%s\nID_LIKE=%q\nPRETTY_NAME=%q\n", d.Name, d.ID, strings.Join(like, " "), d.Name)
 }
 
 func (d Distro) target() string {

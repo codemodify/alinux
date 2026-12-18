@@ -19,10 +19,10 @@ import (
 // nothing else on the disk can be read by then.
 
 const (
-	mappedData    = "blinux-data"
+	mappedData    = "system-data"
 	keyboardToken = "7"
 	swapFile      = Data + "/swap/hibernation"
-	swapUnit      = "blinux-swap.service"
+	swapUnit      = "system-update-swap.service"
 )
 
 var layoutPattern = regexp.MustCompile(`^[A-Za-z0-9_.@-]+$`)
@@ -58,7 +58,7 @@ func storeLayout(device, layout string) error {
 	if !layoutPattern.MatchString(layout) {
 		return fmt.Errorf("invalid keyboard layout %q", layout)
 	}
-	token, err := json.Marshal(map[string]any{"type": "blinux-keyboard", "keyslots": []string{}, "layout": layout})
+	token, err := json.Marshal(map[string]any{"type": "system-keyboard", "keyslots": []string{}, "layout": layout})
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func storeLayout(device, layout string) error {
 
 // dataPartition is the partition of the running system's data, locked or not.
 func dataPartition() (string, error) {
-	uuid, err := os.ReadFile("/usr/lib/blinux/data-partuuid")
+	uuid, err := os.ReadFile("/usr/lib/system-update/data-partuuid")
 	if err != nil {
 		return "", err
 	}

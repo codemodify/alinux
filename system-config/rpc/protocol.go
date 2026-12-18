@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/codemodify/blinux/system-config/engine"
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/system-config/engine"
+	"github.com/codemodify/alinux/system-config/settings"
 )
 
 // Socket is where the machine's settings service listens.

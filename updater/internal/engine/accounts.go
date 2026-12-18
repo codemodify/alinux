@@ -82,7 +82,7 @@ func seedAccountFiles(currentDir, selectedAdditions, work string) error {
 		if err != nil {
 			return err
 		}
-		if err = durableWrite(filepath.Join(work, "account-blinux", name), current, info.Mode().Perm()); err != nil {
+		if err = durableWrite(filepath.Join(work, "account-system", name), current, info.Mode().Perm()); err != nil {
 			return err
 		}
 		var additions []byte
@@ -110,9 +110,9 @@ func seedAccountFiles(currentDir, selectedAdditions, work string) error {
 	return nil
 }
 
-func writeAccountAdditions(blinux, candidate, destination string) error {
+func writeAccountAdditions(current, candidate, destination string) error {
 	for _, name := range accountFiles {
-		old, err := os.ReadFile(filepath.Join(blinux, name))
+		old, err := os.ReadFile(filepath.Join(current, name))
 		if err != nil {
 			return err
 		}

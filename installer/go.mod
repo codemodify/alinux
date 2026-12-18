@@ -1,4 +1,4 @@
-module github.com/codemodify/blinux/installer
+module github.com/codemodify/alinux/installer
 
 go 1.27.0
 

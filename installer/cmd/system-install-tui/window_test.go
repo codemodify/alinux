@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/codemodify/blinux/installer/install"
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/installer/install"
+	"github.com/codemodify/alinux/system-config/settings"
 	ui "goframework.io/terminal-ui"
 	"goframework.io/terminal-ui/uitest"
 )

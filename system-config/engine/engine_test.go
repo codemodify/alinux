@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	. "github.com/codemodify/blinux/system-config/settings"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
 
 // fake is a machine with a network link, and users.

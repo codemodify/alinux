@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/blinux/updater/internal/engine"
+	"github.com/codemodify/alinux/updater/internal/engine"
 )
 
 func main() {

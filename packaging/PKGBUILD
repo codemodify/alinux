@@ -1,89 +1,74 @@
-# blinux's own software. Run scripts/build-packages.sh, which sets BLINUX_SOURCE,
-# BLINUX_VERSION and the signing key.
-pkgbase=blinux
-pkgname=(blinux system-update system-sandbox system-keyring system-config system-installer)
-pkgver=${BLINUX_VERSION:?}
+# alinux's own software. Run scripts/build-packages.sh, which sets ALINUX_SOURCE,
+# ALINUX_VERSION and the signing key.
+pkgbase=alinux
+pkgname=(alinux system-update system-keyring system-config system-installer)
+pkgver=${ALINUX_VERSION:?}
 pkgrel=1
 arch=(x86_64)
-url=https://github.com/codemodify/blinux
+url=https://github.com/codemodify/alinux
 license=(custom)
-makedepends=(go pacman libseccomp)
+makedepends=(go pacman)
 options=(!debug)
 
 build() {
   export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
-  (cd "$BLINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-update" ./cmd/system-update)
-  (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=1 go build -o "$srcdir/system-sandbox" ./cmd/system-sandbox)
-  (cd "$BLINUX_SOURCE/sandbox" && CGO_ENABLED=0 go build -o "$srcdir/system-sandbox-init" ./cmd/system-sandbox-init)
+  (cd "$ALINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-update" ./cmd/system-update)
   # These use goframework from the workspace that build-packages.sh prepares.
   unset GOWORK
-  (cd "$BLINUX_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
-  (cd "$BLINUX_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
+  (cd "$ALINUX_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
+  (cd "$ALINUX_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
 }
 
-package_blinux() {
-  pkgdesc="The complete blinux base system"
+package_alinux() {
+  pkgdesc="The complete alinux base system"
   arch=(any)
-  mapfile -t depends < <(sed 's/#.*//' "$BLINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
-  depends+=(system-update system-sandbox system-keyring system-config)
+  mapfile -t depends < <(sed 's/#.*//' "$ALINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
+  depends+=(system-update system-keyring system-config)
+  # Which layer this system is, when no spinoff's definition says more.
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/system-update/layer" <<<alinux
 }
 
 package_system-update() {
-  pkgdesc="Installs, updates and restores blinux systems"
+  pkgdesc="Installs, updates and restores alinux systems"
   depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive logrotate mkinitcpio pacman parted rsync sbctl systemd util-linux)
-  local from="$BLINUX_SOURCE"
+  local from="$ALINUX_SOURCE"
   install -Dm755 "$srcdir/system-update" "$pkgdir/usr/bin/system-update"
   install -Dm755 "$from/installer/system-install" "$pkgdir/usr/bin/system-install"
-  install -Dm755 "$from/updater/initcpio/hooks/blinux-state" "$pkgdir/usr/lib/initcpio/hooks/blinux-state"
-  install -Dm755 "$from/updater/initcpio/install/blinux-state" "$pkgdir/usr/lib/initcpio/install/blinux-state"
+  install -Dm755 "$from/updater/initcpio/hooks/system-state" "$pkgdir/usr/lib/initcpio/hooks/system-state"
+  install -Dm755 "$from/updater/initcpio/install/system-state" "$pkgdir/usr/lib/initcpio/install/system-state"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
-  install -Dm644 "$from/updater/systemd/60-blinux-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-blinux-watchdog.conf"
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/system-update.conf" <<<'u blinux-verify - "blinux update verifier" / /usr/bin/nologin'
+  install -Dm644 "$from/updater/systemd/60-system-update-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-system-update-watchdog.conf"
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/system-update.conf" <<<'u system-verify - "system-update verifier" / /usr/bin/nologin'
   # Room for hibernation, where the person has allowed it.
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
-  ln -s ../blinux-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/blinux-swap.service"
+  ln -s ../system-update-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/system-update-swap.service"
   install -Dm755 "$from/updater/systemd/sleep" "$pkgdir/usr/lib/systemd/system-sleep/system-update"
   # Plain log files under /var/log turn over weekly; the journal keeps its own size.
-  install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/blinux" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'
+  install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/system" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'
   # Kernel messages below errors stay in the log and off the console's windows.
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-blinux-console.conf" <<<'kernel.printk = 4 4 1 7'
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysctl.d/50-system-console.conf" <<<'kernel.printk = 4 4 1 7'
   # File managers do not offer the system's own partitions as drives.
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-blinux-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="blinux-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="blinux-*", ENV{UDISKS_IGNORE}="1"'
+  install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-system-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"'
   install -dm755 "$pkgdir/usr/lib/system-update/health.d"
   # Only the VM test sets this, to prove that a failing check stops an update.
-  if [[ -n "${BLINUX_TEST_BROKEN_HEALTH:-}" ]]; then
+  if [[ -n "${ALINUX_TEST_BROKEN_HEALTH:-}" ]]; then
     install -Dm755 /dev/stdin "$pkgdir/usr/lib/system-update/health.d/50-test-failure" <<<$'#!/bin/sh\necho "deliberate test failure"\nexit 1'
   fi
 }
 
-package_system-sandbox() {
-  pkgdesc="Sandboxed applications from Arch packages"
-  depends=(bubblewrap libseccomp nftables pacman slirp4netns systemd xdg-dbus-proxy)
-  install -Dm755 -t "$pkgdir/usr/lib/system-sandbox" "$srcdir/system-sandbox" "$srcdir/system-sandbox-init"
-  install -Dm644 -t "$pkgdir/usr/share/system-sandbox/apps.d" "$BLINUX_SOURCE"/sandbox/apps.d/*.json
-  # Sound without the microphone (read by pipewire-pulse, where a desktop has it)
-  install -Dm644 -t "$pkgdir/usr/share/pipewire/pipewire-pulse.conf.d" "$BLINUX_SOURCE/sandbox/pipewire/blinux-sound-only.conf"
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$BLINUX_SOURCE/sandbox/systemd/user/system-sandbox-defaults.service"
-  install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
-  ln -s ../system-sandbox-defaults.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-sandbox-defaults.service"
-  install -d "$pkgdir/usr/bin"
-  # The program finds its start gate next to its real location.
-  ln -s ../lib/system-sandbox/system-sandbox "$pkgdir/usr/bin/system-sandbox"
-}
-
 package_system-keyring() {
-  pkgdesc="Keys that sign blinux packages"
+  pkgdesc="Keys that sign alinux packages"
   arch=(any)
   depends=(pacman)
   install=system-keyring.install
-  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$BLINUX_KEYRING/blinux.gpg" "$BLINUX_KEYRING/blinux-trusted"
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" "$ALINUX_KEYRING/system.gpg" "$ALINUX_KEYRING/system-trusted"
 }
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
   depends=(iproute2 nftables pam pciutils systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'cups: printers' 'glibc-locales: all languages')
-  local from="$BLINUX_SOURCE/system-config"
+  local from="$ALINUX_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
@@ -98,7 +83,7 @@ package_system-config() {
 }
 
 package_system-installer() {
-  pkgdesc="Installs blinux from a terminal window"
+  pkgdesc="Installs alinux from a terminal window"
   depends=(system-update kbd systemd)
   install -Dm755 "$srcdir/system-install-tui" "$pkgdir/usr/bin/system-install-tui"
 }

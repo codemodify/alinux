@@ -17,11 +17,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/codemodify/blinux/system-config/settings"
+	"github.com/codemodify/alinux/system-config/settings"
 )
 
 // DistroFile is where the image keeps its definition.
-const DistroFile = "/usr/share/blinux/distro.json"
+const DistroFile = "/usr/share/system-update/distro.json"
 
 // Distro is what the installer says about the system it installs. The image's
 // definition file has every value filled in by the build.
@@ -33,10 +33,10 @@ type Distro struct {
 	Defaults struct{ Hostname, Language, User, Password string }
 }
 
-// ReadDistro reads the definition, or gives blinux's own values without one.
+// ReadDistro reads the definition, or gives alinux's own values without one.
 func ReadDistro(path string) Distro {
-	d := Distro{Name: "blinux"}
-	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "blinux", "en_US.UTF-8"
+	d := Distro{Name: "alinux"}
+	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "alinux", "en_US.UTF-8"
 	if text, err := os.ReadFile(path); err == nil {
 		// system-install reads the same file and refuses a damaged one.
 		_ = json.Unmarshal(text, &d)
@@ -188,7 +188,7 @@ func Disks(found []string) []settings.Option {
 	return disks
 }
 
-// Built are the languages blinux builds into every system, besides C.UTF-8 (the
+// Built are the languages alinux builds into every system, besides C.UTF-8 (the
 // updater's Languages): only English for now.
 var Built = []string{"en_US.UTF-8"}
 

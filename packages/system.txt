@@ -1,5 +1,5 @@
-# Every blinux system contains these Arch packages. They become dependencies of
-# the "blinux" package. Nothing here may need a desktop.
+# Every alinux system contains these Arch packages. They become dependencies of
+# the "alinux" package. Nothing here may need a desktop.
 
 # Kernel, boot and firmware
 base

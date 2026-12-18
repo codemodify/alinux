@@ -1,5 +1,5 @@
 [Unit]
-Description=Bound the duration of a blinux trial boot
+Description=Bound the duration of a trial boot
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target

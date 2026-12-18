@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/codemodify/blinux/system-config/open"
+	"github.com/codemodify/alinux/system-config/open"
 	"goframework.io/cliflags"
 )
 

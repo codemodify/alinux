@@ -177,8 +177,8 @@ func Main(args []string) error {
 }
 
 func status(s Store, st State) error {
-	fmt.Println("blinux system updates")
-	for _, r := range []struct{ label, id string }{{"Running", cmdline()["blinux.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
+	fmt.Println("system updates")
+	for _, r := range []struct{ label, id string }{{"Running", cmdline()["system.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
 		if r.id == "" {
 			continue
 		}
@@ -215,7 +215,7 @@ func statusJSON(s Store, st State) error {
 		Phase    string      `json:"phase,omitempty"`
 		Error    string      `json:"error,omitempty"`
 	}
-	runningID := cmdline()["blinux.deployment"]
+	runningID := cmdline()["system.deployment"]
 	info := func(id string) (*systemInfo, error) {
 		if id == "" {
 			return nil, nil
@@ -245,7 +245,7 @@ func statusJSON(s Store, st State) error {
 }
 
 func running(s Store) (Deployment, error) {
-	id := cmdline()["blinux.deployment"]
+	id := cmdline()["system.deployment"]
 	if id == "" {
 		return Deployment{}, errors.New("not booted from a generation installation; legacy mutation is unsupported")
 	}
@@ -253,7 +253,7 @@ func running(s Store) (Deployment, error) {
 	if err != nil {
 		return d, err
 	}
-	b, err := os.ReadFile("/usr/lib/blinux/core-id")
+	b, err := os.ReadFile("/usr/lib/system-update/core-id")
 	if err != nil || strings.TrimSpace(string(b)) != d.Core {
 		return d, errors.New("running immutable core identity does not match deployment")
 	}
@@ -431,7 +431,7 @@ func checkBootSelection(st State) error {
 		return err
 	}
 	if observation.OneShot != "" && observation.OneShot != entryID(st.Pending) {
-		return errors.New("another boot is selected outside blinux; refusing to replace a core or change the boot selection")
+		return errors.New("another boot is selected outside system-update; refusing to replace a core or change the boot selection")
 	}
 	if err = checkDefaultSelection(entryID(st.Confirmed)); err != nil {
 		return fmt.Errorf("cannot establish the protected default boot selection: %w", err)
