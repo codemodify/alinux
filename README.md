@@ -55,7 +55,7 @@ Needs an Arch machine with `archiso` and Go. Nothing runs as root.
 (cd system-config && go vet ./... && go test -race ./...)
 (cd installer && go vet ./... && go test -race ./...)
 
-scripts/build-iso.sh                       # build/out/*.iso, from current Arch
+scripts/gos.sh scripts/build-iso.gos       # build/out/*.iso, from current Arch
 ```
 
 The VM tests install an older Arch and update it, so their images use a past date.
@@ -64,7 +64,7 @@ at 85adf96 or later, which imports the machine helper, tests/vm, from this folde
 alinux's own layout, in a 4G machine:
 
 ```sh
-scripts/build-iso.sh --arch-date 2026-11-22
+scripts/gos.sh scripts/build-iso.gos --arch-date 2026-11-22
 scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
 ```
 
@@ -92,7 +92,7 @@ scripts/qemu-settings-e2e.gos --iso build/out/*.iso --out build/settings
 `go.work` files for it.
 
 A distribution built on alinux or blinux is one file, see [distro-format.md](distro-format.md).
-`scripts/build-iso.sh` and both VM tests accept it with `--distro`.
+`scripts/build-iso.gos` and both VM tests accept it with `--distro`.
 
 The build signs packages with a development key that it creates in `.dev-key`. That
 folder is never committed, and the key is not meant for public releases.

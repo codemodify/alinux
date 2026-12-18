@@ -4,7 +4,7 @@
 // then updated in place to a later day with another kernel, started on it, and taken
 // back once to the kernel before, which must still find its modules.
 //
-//	scripts/build-iso.sh --arch-date 2026-11-01
+//	scripts/gos.sh scripts/build-iso.gos --arch-date 2026-11-01
 //	scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple \
 //	    --update-date 2026-12-10
 //

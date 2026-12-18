@@ -3,7 +3,7 @@
 See [design.md](design.md). `tests/distro/` is a small example.
 
 ```sh
-scripts/build-iso.sh --distro distro.json --packages DIR   # DIR: the spinoff's built packages
+scripts/gos.sh scripts/build-iso.gos --distro distro.json --packages DIR # DIR: the spinoff's built packages
 ```
 
 The build makes one more package, named after `id`. It holds this file and depends on
