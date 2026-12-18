@@ -1,4 +1,4 @@
-# The package a spinoff's systems consist of. Run by scripts/build-packages.sh, which
+# The package a spinoff's systems consist of. Run by scripts/build-packages.gos, which
 # sets DISTRO_FILE to the checked definition.
 _field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print("\n".join(v) if isinstance(v,list) else v)' "${DISTRO_FILE:?}" "$1"; }
 pkgname="$(_field id)"

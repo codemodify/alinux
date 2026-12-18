@@ -1,0 +1,311 @@
+#!/usr/bin/env gos
+
+// Builds alinux's signed packages into a pacman repository folder.
+//
+//	scripts/gos.sh scripts/build-packages.gos [--distro FILE] [--packages DIR]... [VERSION]
+//	scripts/gos.sh scripts/build-packages.gos --print-key
+//
+// --distro adds a spinoff: FILE is its definition, see distro-format.md. Each --packages
+// DIR holds packages built elsewhere that join the repository: a spinoff's own, or the
+// blinux layer's. Output: build/repository (ALINUX_BUILD names another folder than
+// build), signed with the key in the GnuPG folder ALINUX_SIGNING_HOME. Without it, the
+// first run creates a development key in .dev-key, which is never committed; it is not
+// a key for public releases. A definition with an update channel must name the key that
+// signs. --print-key prints that key's fingerprint.
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+func main() {
+	if err := build(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "build-packages:", err)
+		os.Exit(1)
+	}
+}
+
+// run runs a program in a folder, its output on ours.
+func run(dir string, env []string, name string, args ...string) error {
+	c := exec.Command(name, args...)
+	c.Dir, c.Stdout, c.Stderr = dir, os.Stdout, os.Stderr
+	c.Env = append(os.Environ(), env...)
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	return nil
+}
+
+func output(name string, args ...string) (string, error) {
+	c := exec.Command(name, args...)
+	c.Stderr = os.Stderr
+	out, err := c.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func copyFile(from, to string) error {
+	in, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func build(args []string) error {
+	script, _ := filepath.Abs(os.Args[0])
+	root := filepath.Dir(filepath.Dir(script))
+	var distro string
+	var own []string
+	printKey := false
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		option := args[0]
+		args = args[1:]
+		switch option {
+		case "--print-key":
+			printKey = true
+			continue
+		case "--distro", "--packages":
+		default:
+			return fmt.Errorf("unknown option %s", option)
+		}
+		if len(args) == 0 {
+			return fmt.Errorf("%s needs a path", option)
+		}
+		path, err := filepath.Abs(args[0])
+		if err == nil {
+			path, err = filepath.EvalSymlinks(path)
+		}
+		if err != nil {
+			return err
+		}
+		args = args[1:]
+		if option == "--distro" {
+			distro = path
+		} else {
+			own = append(own, path)
+		}
+	}
+	version := ""
+	if len(args) > 0 {
+		version = args[0]
+	} else {
+		count, err := output("git", "-C", root, "rev-list", "--count", "HEAD")
+		if err != nil {
+			return err
+		}
+		version = "0.1." + count
+	}
+	if !regexp.MustCompile(`^[0-9][0-9.]*$`).MatchString(version) {
+		return fmt.Errorf("invalid version %s", version)
+	}
+	// ALINUX_BUILD puts the output elsewhere: a layer or spinoff building on alinux.
+	buildDir := os.Getenv("ALINUX_BUILD")
+	if buildDir == "" {
+		buildDir = filepath.Join(root, "build")
+	}
+
+	signing := os.Getenv("ALINUX_SIGNING_HOME")
+	if signing == "" {
+		signing = filepath.Join(root, ".dev-key")
+		if _, err := os.Stat(signing); os.IsNotExist(err) {
+			if err := os.Mkdir(signing, 0o700); err != nil {
+				return err
+			}
+			os.Setenv("GNUPGHOME", signing)
+			if err := run("", nil, "gpg", "--batch", "--quiet", "--passphrase", "", "--quick-generate-key",
+				"alinux development packages", "ed25519", "sign", "never"); err != nil {
+				return err
+			}
+		}
+	}
+	os.Setenv("GNUPGHOME", signing)
+	listing, err := output("gpg", "--batch", "--list-secret-keys", "--with-colons")
+	if err != nil {
+		return err
+	}
+	key := ""
+	for _, line := range strings.Split(listing, "\n") {
+		if fields := strings.Split(line, ":"); len(fields) > 9 && fields[0] == "fpr" {
+			key = fields[9]
+			break
+		}
+	}
+	if key == "" {
+		return fmt.Errorf("no signing key in %s", signing)
+	}
+	if printKey {
+		fmt.Println(key)
+		return nil
+	}
+	if distro != "" {
+		data, err := os.ReadFile(distro)
+		if err != nil {
+			return err
+		}
+		var d struct {
+			Source *struct {
+				Key string `json:"key"`
+			} `json:"source"`
+		}
+		if err := json.Unmarshal(data, &d); err != nil {
+			return fmt.Errorf("%s: %w", distro, err)
+		}
+		if d.Source != nil && d.Source.Key != "" && d.Source.Key != key {
+			return fmt.Errorf("the update channel names the key %s, but %s signs", d.Source.Key, key)
+		}
+	}
+
+	keyring, repository := filepath.Join(buildDir, "keyring"), filepath.Join(buildDir, "repository")
+	for _, dir := range []string{keyring, repository} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+	}
+	if err := run("", nil, "gpg", "--batch", "--yes", "--output", filepath.Join(keyring, "system.gpg"), "--export", key); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(keyring, "system-trusted"), []byte(key+":4:\n"), 0o644); err != nil {
+		return err
+	}
+
+	// The settings and installer programs build against the local goframework until the
+	// version they need is published.
+	framework := os.Getenv("GOFRAMEWORK")
+	if framework == "" {
+		framework = filepath.Join(os.Getenv("HOME"), "go/src/goframework.io")
+	}
+	for _, module := range []string{"system-config", "installer"} {
+		c := exec.Command("python3", filepath.Join(framework, "tools/app-workspace.py"), filepath.Join(root, module))
+		c.Stderr = os.Stderr
+		if err := c.Run(); err != nil {
+			return fmt.Errorf("app-workspace.py %s: %w", module, err)
+		}
+	}
+	if err := run(filepath.Join(root, "installer"), nil, "go", "work", "use", "../system-config"); err != nil {
+		return err
+	}
+
+	work, err := os.MkdirTemp(buildDir, "makepkg.")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		os.RemoveAll(work)
+		exec.Command("gpgconf", "--kill", "all").Run()
+	}()
+	for _, name := range []string{"PKGBUILD", "system-keyring.install"} {
+		if err := copyFile(filepath.Join(root, "packaging", name), filepath.Join(work, name)); err != nil {
+			return err
+		}
+	}
+	out := filepath.Join(work, "out")
+	if err := os.Mkdir(out, 0o755); err != nil {
+		return err
+	}
+	makepkg := []string{"PKGDEST=" + out, "SRCDEST=" + work, "PACKAGER=alinux development", "PKGEXT=.pkg.tar.zst"}
+	if err := run(work, append(makepkg, "ALINUX_SOURCE="+root, "ALINUX_VERSION="+version, "ALINUX_KEYRING="+keyring,
+		"BUILDDIR="+filepath.Join(work, "tmp")), "makepkg", "--nodeps", "--sign", "--key", key, "--noconfirm"); err != nil {
+		return err
+	}
+
+	// Packages built elsewhere: a spinoff's own, or the blinux layer's.
+	for _, dir := range own {
+		files, _ := filepath.Glob(filepath.Join(dir, "*.pkg.tar.zst"))
+		for _, file := range files {
+			name, err := output("pacman", "-Qqp", file)
+			if err != nil {
+				return err
+			}
+			// A name that Arch or alinux uses would be a different package on each machine.
+			ours, _ := filepath.Glob(filepath.Join(out, name+"-[0-9]*"))
+			if len(ours) > 0 || exec.Command("pacman", "-Si", name).Run() == nil {
+				return fmt.Errorf("the package %s exists already", name)
+			}
+			target := filepath.Join(out, filepath.Base(file))
+			if err := copyFile(file, target); err != nil {
+				return err
+			}
+			if err := run("", nil, "gpg", "--batch", "--yes", "--local-user", key, "--detach-sign", target); err != nil {
+				return err
+			}
+		}
+	}
+
+	// A spinoff is one more package: its definition, and dependencies on everything in it.
+	definition := filepath.Join(buildDir, "distro.json")
+	os.Remove(definition)
+	if distro != "" {
+		// The check also fills in what the definition leaves out.
+		c := exec.Command("go", "run", "./cmd/system-update", "internal-distro", distro)
+		c.Dir, c.Stderr = filepath.Join(root, "updater"), os.Stderr
+		c.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+		checked, err := c.Output()
+		if err != nil {
+			return fmt.Errorf("the definition %s: %w", distro, err)
+		}
+		if err := os.WriteFile(definition, checked, 0o644); err != nil {
+			return err
+		}
+		dir := filepath.Join(work, "distro")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			return err
+		}
+		if err := copyFile(filepath.Join(root, "packaging/distro/PKGBUILD"), filepath.Join(dir, "PKGBUILD")); err != nil {
+			return err
+		}
+		if err := run(dir, append(makepkg, "DISTRO_FILE="+definition, "ALINUX_VERSION="+version,
+			"BUILDDIR="+filepath.Join(work, "tmp-distro")), "makepkg", "--nodeps", "--sign", "--key", key, "--noconfirm"); err != nil {
+			return err
+		}
+	}
+
+	// Only the newest set is offered. Machines keep the previous packages themselves.
+	old, _ := filepath.Glob(filepath.Join(repository, "*"))
+	for _, path := range old {
+		if err := os.RemoveAll(path); err != nil {
+			return err
+		}
+	}
+	built, err := os.ReadDir(out)
+	if err != nil {
+		return err
+	}
+	var packages []string
+	for _, entry := range built {
+		if err := os.Rename(filepath.Join(out, entry.Name()), filepath.Join(repository, entry.Name())); err != nil {
+			return err
+		}
+		if strings.HasSuffix(entry.Name(), ".pkg.tar.zst") {
+			packages = append(packages, "./"+entry.Name())
+		}
+	}
+	if err := run(repository, nil, "repo-add", append([]string{"--quiet", "--sign", "--key", key, "system.db.tar.gz"}, packages...)...); err != nil {
+		return err
+	}
+	fmt.Printf("alinux packages %s: %s\n", version, repository)
+	return nil
+}

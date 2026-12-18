@@ -78,7 +78,7 @@ scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out bui
 ```
 
 `--layer` names the layer that built the image: the test builds the update's packages with
-its scripts/build-packages.sh, so the update keeps that layer's own packages.
+its scripts/build-packages, so the update keeps that layer's own packages.
 
 The settings test installs through the installer window, then changes settings from the
 command line and the window. It works with either image:
@@ -88,7 +88,7 @@ scripts/qemu-settings-e2e.gos --iso build/out/*.iso --out build/settings
 ```
 
 `system-config` and `installer` use goframework from a local checkout:
-`$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.sh` writes the
+`$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.gos` writes the
 `go.work` files for it.
 
 A distribution built on alinux or blinux is one file, see [distro-format.md](distro-format.md).

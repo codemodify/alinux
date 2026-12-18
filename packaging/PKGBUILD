@@ -1,4 +1,4 @@
-# alinux's own software. Run scripts/build-packages.sh, which sets ALINUX_SOURCE,
+# alinux's own software. Run scripts/build-packages.gos, which sets ALINUX_SOURCE,
 # ALINUX_VERSION and the signing key.
 pkgbase=alinux
 pkgname=(alinux system-update system-keyring system-config system-installer)
@@ -13,7 +13,7 @@ options=(!debug)
 build() {
   export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
   (cd "$ALINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-update" ./cmd/system-update)
-  # These use goframework from the workspace that build-packages.sh prepares.
+  # These use goframework from the workspace that build-packages.gos prepares.
   unset GOWORK
   (cd "$ALINUX_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
   (cd "$ALINUX_SOURCE/installer" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)

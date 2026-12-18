@@ -5,8 +5,8 @@
 #
 # --arch-date uses the Arch Linux archive of that day instead of the current
 # mirrors. Tests use it to install an older system and then update it.
-# --version is the version of alinux's packages, see scripts/build-packages.sh.
-# --distro makes the image of a spinoff, see scripts/build-packages.sh.
+# --version is the version of alinux's packages, see scripts/build-packages.gos.
+# --distro makes the image of a spinoff, see scripts/build-packages.gos.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # ALINUX_BUILD puts the output elsewhere: a layer or spinoff building on alinux.
@@ -30,7 +30,7 @@ if [[ "$EUID" -ne 0 ]]; then
   else
     grep -E '^Server' /etc/pacman.d/mirrorlist >"$build/mirrorlist"
   fi
-  "$root/scripts/build-packages.sh" "${distro[@]}" "${version[@]}"
+  "$root/scripts/gos.sh" "$root/scripts/build-packages.gos" "${distro[@]}" "${version[@]}"
   # The offline package set is prepared as root of a private user namespace.
   unshare --user --map-root-user -- "$0" --stage
   remove_work

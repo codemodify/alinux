@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// Distro is a spinoff's definition, see distro-format.md. scripts/build-packages.sh
+// Distro is a spinoff's definition, see distro-format.md. scripts/build-packages.gos
 // turns it into a package named after the spinoff, which holds the definition and
 // depends on its parent layer and on the spinoff's packages. A system is that package.
 type Distro struct {

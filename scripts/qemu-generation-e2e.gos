@@ -269,7 +269,15 @@ func (h *harness) publishOwnPackages(step string, broken bool) {
 	}
 	log, err := os.Create(filepath.Join(h.out, "packages-"+step+".log"))
 	check(err)
-	build := exec.Command(filepath.Join(h.layer, "scripts/build-packages.sh"), append(args, h.ownVersion(step))...)
+	// A layer's build is in Go Script or still in bash.
+	script := filepath.Join(h.layer, "scripts/build-packages.gos")
+	if _, err := os.Stat(script); err == nil {
+		args = append([]string{script}, args...)
+		script = filepath.Join(h.root, "scripts/gos.sh")
+	} else {
+		script = filepath.Join(h.layer, "scripts/build-packages.sh")
+	}
+	build := exec.Command(script, append(args, h.ownVersion(step))...)
 	build.Dir, build.Stdout, build.Stderr = h.layer, log, log
 	if broken {
 		build.Env = append(os.Environ(), "ALINUX_TEST_BROKEN_HEALTH=1")
@@ -533,7 +541,7 @@ func main() {
 	flag.StringVar(&updateDate, "update-date", "", "a later Arch archive day, with another kernel")
 	flag.StringVar(&o.distro, "distro", "", "the definition file the image was built with")
 	flag.StringVar(&o.packages, "packages", "", "the folder of packages it was built with")
-	flag.StringVar(&o.layer, "layer", "", "the layer whose scripts/build-packages.sh made the image, such as ../blinux; alinux by default")
+	flag.StringVar(&o.layer, "layer", "", "the layer whose scripts/build-packages made the image, such as ../blinux; alinux by default")
 	flag.StringVar(&o.user, "user", "alinux-test", "the account to make")
 	flag.StringVar(&o.ram, "ram", "12G", "")
 	flag.IntVar(&o.cpus, "cpus", 4, "")
