@@ -59,11 +59,13 @@ scripts/build-iso.sh                       # build/out/*.iso, from current Arch
 ```
 
 The VM tests install an older Arch and update it, so their images use a past date.
+They are moving to Go Script (`*.gos`): run them with [gos](https://github.com/codemodify/gos)
+at 85adf96 or later, which imports the machine helper, tests/vm, from this folder.
 alinux's own layout, in a 4G machine:
 
 ```sh
 scripts/build-iso.sh --arch-date 2026-11-22
-scripts/qemu-simple-e2e.py --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
+scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
 ```
 
 The two-copy layout, with a blinux image (`../blinux/scripts/build-iso.sh --arch-date

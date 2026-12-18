@@ -1,0 +1,251 @@
+#!/usr/bin/env gos
+
+// alinux's layout in a virtual machine: installed from an image of an older Arch day,
+// then updated in place to a later day with another kernel, started on it, and taken
+// back once to the kernel before, which must still find its modules.
+//
+//	scripts/build-iso.sh --arch-date 2026-11-01
+//	scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple \
+//	    --update-date 2026-12-10
+//
+// The two-copy layout (blinux and its spinoffs) has its own test, qemu-generation-e2e.py,
+// run with a blinux image. Needs KVM; one VM, 4 GiB of memory.
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../tests/vm"
+)
+
+var (
+	iso            = flag.String("iso", "", "the installer image")
+	out            = flag.String("out", "", "a new folder")
+	updateDate     = flag.String("update-date", "", "a later Arch archive day, YYYY-MM-DD, with another kernel than the image's")
+	user           = flag.String("user", "alinux-test", "the account to make")
+	bootTimeout    = flag.Duration("boot-timeout", 420*time.Second, "")
+	installTimeout = flag.Duration("install-timeout", time.Hour, "")
+	updateTimeout  = flag.Duration("update-timeout", time.Hour, "")
+	keep           = flag.Bool("keep", false, "leave the VM running, also after a failure")
+)
+
+func main() {
+	flag.Parse()
+	day, err := time.Parse("2006-01-02", *updateDate)
+	if *iso == "" || *out == "" || err != nil {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	machine, err := vm.New(*out, filepath.Dir(filepath.Dir(script)))
+	if err != nil {
+		fail(err)
+	}
+	t := &test{vm: machine, out: machine.Out, day: day}
+	err = t.run()
+	if !*keep {
+		machine.Stop()
+	}
+	if err != nil {
+		fail(err)
+	}
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "alinux-simple-e2e:", err)
+	os.Exit(1)
+}
+
+func note(text string) { fmt.Println("alinux-simple-e2e:", text) }
+
+type test struct {
+	vm  *vm.VM
+	out string
+	day time.Time
+}
+
+func (t *test) guest(script string) (string, error) {
+	return t.vm.Guest(script, nil, 2*time.Minute)
+}
+
+// logged runs a script with its output in a log, which is kept in the output folder.
+func (t *test) logged(script, name string, timeout time.Duration, data []byte) error {
+	_, err := t.vm.Guest("("+script+") >/tmp/"+name+" 2>&1", data, timeout)
+	t.vm.Download("/tmp/"+name, filepath.Join(t.out, name))
+	return err
+}
+
+type kernel struct {
+	Kernel string `json:"kernel"`
+}
+
+type status struct {
+	Running  *kernel `json:"running"`
+	Next     *kernel `json:"next"`
+	Previous *kernel `json:"previous"`
+}
+
+func (t *test) status() (status, error) {
+	var s status
+	text, err := t.guest("system-update status --json")
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal([]byte(text), &s)
+}
+
+func (t *test) restart() error {
+	if err := t.vm.Stop(); err != nil {
+		return err
+	}
+	if err := t.vm.Start(false); err != nil {
+		return err
+	}
+	return t.vm.Wait(*bootTimeout)
+}
+
+func show(s status) string {
+	data, _ := json.Marshal(s)
+	return string(data)
+}
+
+// quote makes text one word for bash.
+func quote(text string) string {
+	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
+}
+
+func (t *test) run() error {
+	secret := make([]byte, 18)
+	rand.Read(secret)
+	password := base64.RawURLEncoding.EncodeToString(secret)
+
+	note("start the installer image")
+	if err := t.vm.Create(*iso, "32G", "4G", 4); err != nil { // makes the output folder
+		return err
+	}
+	if err := t.vm.Wait(*bootTimeout); err != nil {
+		return err
+	}
+
+	note("install: a start-up partition and one root")
+	install := "system-install --disk /dev/vda --user " + quote(*user) + " --yes --password-stdin"
+	if err := t.logged(install, "install.log", *installTimeout, []byte(password+"\n")); err != nil {
+		return err
+	}
+	if err := t.restart(); err != nil {
+		return err
+	}
+	labels, err := t.guest("lsblk -n -r -o PARTLABEL /dev/vda")
+	if err != nil {
+		return err
+	}
+	if got := strings.Fields(labels); strings.Join(got, " ") != "system-esp system-root" {
+		return fmt.Errorf("partitions: %v", got)
+	}
+	root, err := t.guest("findmnt -n -o SOURCE /")
+	if err != nil {
+		return err
+	}
+	if !strings.HasSuffix(strings.TrimSpace(root), "vda2") {
+		return fmt.Errorf("the root is not the second partition: %s", root)
+	}
+	first, err := t.status()
+	if err != nil {
+		return err
+	}
+	if first.Running == nil || first.Previous != nil || first.Next != nil {
+		return fmt.Errorf("after the install: %s", show(first))
+	}
+	before := first.Running.Kernel
+	drivers, err := t.guest("cat /etc/system-update.d/hardware.txt")
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(drivers, "ucode") {
+		return fmt.Errorf("no microcode for this machine's processor: %s", drivers)
+	}
+	installed, err := t.guest("pacman -Qq")
+	if err != nil {
+		return err
+	}
+	for _, name := range strings.Fields(installed) {
+		if name == "linux-firmware" {
+			return fmt.Errorf("every firmware was installed")
+		}
+	}
+	if _, err := t.guest("passwd -S " + quote(*user) + " | grep -q ' P '"); err != nil {
+		return err
+	}
+
+	note("update in place to Arch of " + *updateDate)
+	mirror := "Server = https://archive.archlinux.org/repos/" + t.day.Format("2006/01/02") + "/$repo/os/$arch"
+	if _, err := t.guest("echo " + quote(mirror) + " >/etc/pacman.d/mirrorlist"); err != nil {
+		return err
+	}
+	if err := t.logged("system-update --yes", "update.log", *updateTimeout, nil); err != nil {
+		return err
+	}
+	waiting, err := t.status()
+	if err != nil {
+		return err
+	}
+	if waiting.Next == nil || waiting.Next.Kernel == before {
+		return fmt.Errorf("no new kernel; choose dates on both sides of a kernel update: %s", show(waiting))
+	}
+	after := waiting.Next.Kernel
+	if err := t.restart(); err != nil {
+		return err
+	}
+	updated, err := t.status()
+	if err != nil {
+		return err
+	}
+	if updated.Running == nil || updated.Running.Kernel != after || updated.Previous == nil || updated.Previous.Kernel != before {
+		return fmt.Errorf("after the update: %s", show(updated))
+	}
+	if _, err := t.guest("test -d /usr/lib/modules/" + quote(before) + "/kernel && test -f /boot/EFI/Linux/alinux-previous.efi"); err != nil {
+		return err
+	}
+
+	note("back, once, to the kernel before")
+	if err := t.logged("system-update back --yes", "back.log", 2*time.Minute, nil); err != nil {
+		return err
+	}
+	if err := t.restart(); err != nil {
+		return err
+	}
+	back, err := t.status()
+	if err != nil {
+		return err
+	}
+	if back.Running == nil || back.Running.Kernel != before {
+		return fmt.Errorf("after going back: %s", show(back))
+	}
+	// Its modules are where it looks for them.
+	if _, err := t.guest("modprobe dummy && lsmod | grep -q '^dummy '"); err != nil {
+		return err
+	}
+
+	note("the next start is the new kernel again")
+	if err := t.restart(); err != nil {
+		return err
+	}
+	again, err := t.status()
+	if err != nil {
+		return err
+	}
+	if again.Running == nil || again.Running.Kernel != after {
+		return fmt.Errorf("the start after going back: %s", show(again))
+	}
+	note("passed")
+	return nil
+}
