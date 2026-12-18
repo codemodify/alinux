@@ -218,7 +218,7 @@ class Settings:
         self.guest("system-config --yes set firewall/protection ssh=off && ! systemctl is-active sshd")
         self.guest("system-config do services/services/sshd.service stop 2>/dev/null; system-config show services | grep -q 'Start with the machine'")
         self.guest("system-config set power lid=ignore && busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch | grep -q ignore")
-        self.guest("system-config do updates add name=tree && grep -qx tree /etc/system-update/extra-packages.txt && system-config undo && ! grep -qx tree /etc/system-update/extra-packages.txt")
+        self.guest("system-config do updates add name=tree && grep -qx tree /etc/system-update.d/extra-packages.txt && system-config undo && ! grep -qx tree /etc/system-update.d/extra-packages.txt")
         self.step("save the setup, change the machine, bring it back")
         self.guest("cd /tmp && system-config export setup.json && system-config set time zone=UTC && system-config do firewall/allowed/web remove && system-config --yes import setup.json")
         self.same("readlink -f /etc/localtime; nft list table inet system_config | grep -c 8000-8010", "/usr/share/zoneinfo/Asia/Tokyo\n1")

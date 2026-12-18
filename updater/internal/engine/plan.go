@@ -16,7 +16,9 @@ const ownRepository = Data + "/repository"
 
 // extraPackages is the administrator's list of additional Arch packages that are
 // built into every new system, for software that cannot run in a sandbox.
-const extraPackages = "/etc/system-update/extra-packages.txt"
+// Not /etc/system-update: systemd starts a machine where that exists in its offline
+// update mode, and then restarts it.
+const extraPackages = "/etc/system-update.d/extra-packages.txt"
 
 var validPackage = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
 

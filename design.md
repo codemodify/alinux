@@ -79,7 +79,7 @@ previous system after an update was accepted: `system-update back`.
 ### Extra system software
 
 Some software cannot run in a sandbox: graphics drivers, VPNs, printer drivers. The
-user keeps a list of extra Arch packages in `/etc/system-update/extra-packages.txt`. Each update builds them into the new
+user keeps a list of extra Arch packages in `/etc/system-update.d/extra-packages.txt`. Each update builds them into the new
 system, with the same checks and the same way back.
 
 ### Our own software

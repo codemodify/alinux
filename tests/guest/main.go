@@ -173,7 +173,7 @@ func snapshot(args []string) error {
 	mode, name, marker := args[0], args[1], args[2]
 	u, uid, gid := account(name)
 	paths := []string{
-		filepath.Join(u.HomeDir, ".system-e2e-home"), "/etc/system-update/e2e-persistent.conf",
+		filepath.Join(u.HomeDir, ".system-e2e-home"), "/etc/system-update.d/e2e-persistent.conf",
 		"/var/lib/iwd/alinux-e2e-" + marker + ".psk", "/var/lib/bluetooth/alinux-e2e-marker",
 		"/var/lib/systemd/rfkill/alinux-e2e-marker",
 	}

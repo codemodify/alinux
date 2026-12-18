@@ -13,7 +13,7 @@ import (
 // updates is the front of system-update. Machines without it have no such area.
 type updates struct{ h *Host }
 
-const extraFile = "etc/system-update/extra-packages.txt"
+const extraFile = "etc/system-update.d/extra-packages.txt"
 
 func (updates) About() Area {
 	return Area{ID: "updates", Title: "System updates", Help: "New versions, going back, and extra system software"}
