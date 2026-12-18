@@ -56,6 +56,9 @@ type VM struct {
 	GuestSource string
 	// OnPassword types the disk password of an encrypted machine, when it asks.
 	OnPassword func()
+	// BeforeStart, when set, changes the machine's settings before each start, the
+	// first too: a window, other devices.
+	BeforeStart func(*Config)
 
 	answered  int
 	guestTool string
@@ -178,6 +181,12 @@ func (v *VM) Start(fromImage bool) error {
 	}
 	if v.Running() {
 		return errors.New("the test machine is already running")
+	}
+	if v.BeforeStart != nil {
+		v.BeforeStart(&c)
+		if err := v.SetConfig(c); err != nil {
+			return err
+		}
 	}
 	for _, path := range []string{c.QGA, c.QMP, v.path("qemu.pid")} {
 		os.Remove(path)
