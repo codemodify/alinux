@@ -75,10 +75,33 @@ func acquireOffline(work, cache, source string, keep map[string]bool) ([]string,
 	if err := os.Symlink(cache, filepath.Join(work, "cache")); err != nil && !os.IsExist(err) {
 		return nil, err
 	}
-	for _, name := range []string{"archives.json", "repositories.json", "package-urls.txt"} {
-		if err := copyFile(filepath.Join(source, name), filepath.Join(work, name)); err != nil {
+	// The transaction's record names only the packages this machine keeps.
+	kept := make(map[string]string, len(names))
+	for _, name := range names {
+		kept[name] = hashes[name]
+	}
+	if err := writeJSON(filepath.Join(work, "archives.json"), kept); err != nil {
+		return nil, err
+	}
+	urls, err := os.ReadFile(filepath.Join(source, "package-urls.txt"))
+	if err != nil {
+		return nil, err
+	}
+	var plan strings.Builder
+	for _, line := range strings.Split(strings.TrimSpace(string(urls)), "\n") {
+		u, err := url.Parse(strings.TrimSpace(line))
+		if err != nil {
 			return nil, err
 		}
+		if _, ok := kept[filepath.Base(u.Path)]; ok {
+			plan.WriteString(line + "\n")
+		}
+	}
+	if err := durableWrite(filepath.Join(work, "package-urls.txt"), []byte(plan.String()), 0600); err != nil {
+		return nil, err
+	}
+	if err := copyFile(filepath.Join(source, "repositories.json"), filepath.Join(work, "repositories.json")); err != nil {
+		return nil, err
 	}
 	return archives, nil
 }

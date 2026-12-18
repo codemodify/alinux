@@ -33,10 +33,29 @@ func TestOfflineAcquisitionUsesOnlyEmbeddedSignedArtifacts(t *testing.T) {
 	if err := writeJSON(filepath.Join(source, "archives.json"), hashes); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"repositories.json", "package-urls.txt"} {
-		if err := os.WriteFile(filepath.Join(source, name), []byte("{}\n"), 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(source, "repositories.json"), []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var urls strings.Builder
+	for name := range hashes {
+		urls.WriteString("https://mirror.example/core/os/x86_64/" + name + "\n")
+	}
+	if err := os.WriteFile(filepath.Join(source, "package-urls.txt"), []byte(urls.String()), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A machine that keeps two of the five records only those two.
+	keep := map[string]bool{"fixture1-1-1-x86_64.pkg.tar.zst": true, "fixture3-1-1-x86_64.pkg.tar.zst": true}
+	some := filepath.Join(dir, "some-work")
+	if archives, err := acquireOffline(some, filepath.Join(dir, "some-cache"), source, keep); err != nil || len(archives) != 2 {
+		t.Fatalf("kept %d archives (%v), want 2", len(archives), err)
+	}
+	var recorded map[string]string
+	if err := readJSON(filepath.Join(some, "archives.json"), &recorded); err != nil || len(recorded) != 2 || recorded["fixture3-1-1-x86_64.pkg.tar.zst"] == "" {
+		t.Fatalf("the record names other packages than those kept: %v %v", recorded, err)
+	}
+	plan, err := os.ReadFile(filepath.Join(some, "package-urls.txt"))
+	if err != nil || strings.Count(string(plan), "\n") != 2 || strings.Contains(string(plan), "fixture2") {
+		t.Fatalf("the plan names other packages than those kept: %q %v", plan, err)
 	}
 	cache := filepath.Join(dir, "data/cache")
 	archives, err := acquireOffline(filepath.Join(dir, "work"), cache, source, nil)
