@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 )
 
 // Config is the machine's vm.json. Tests may change it between starts: CPU, Video,
@@ -623,4 +624,48 @@ func (v *VM) Guest(script string, data []byte, timeout time.Duration) (string, e
 		return "", fmt.Errorf("%q failed (%d): %s", script, r.Code, strings.TrimSpace(output))
 	}
 	return string(r.Stdout), nil
+}
+
+// Keys presses keys together on the machine's keyboard; the names are QEMU's
+// (qcode): "ctrl", "s", "ret", "f10".
+func (v *VM) Keys(names ...string) error {
+	keys := make([]map[string]string, len(names))
+	for i, name := range names {
+		keys[i] = map[string]string{"type": "qcode", "data": name}
+	}
+	_, err := v.QMP("send-key", map[string]any{"keys": keys, "hold-time": 30})
+	time.Sleep(120 * time.Millisecond)
+	return err
+}
+
+// keyNames are the keys of characters that are not their own name.
+var keyNames = map[rune]string{' ': "spc", '-': "minus", '=': "equal", '/': "slash", '.': "dot", '\n': "ret", '\t': "tab"}
+
+// Type types text on the machine's keyboard: letters, digits and keyNames' characters.
+func (v *VM) Type(text string) error {
+	for _, c := range text {
+		var err error
+		switch {
+		case unicode.IsUpper(c):
+			err = v.Keys("shift", string(unicode.ToLower(c)))
+		case keyNames[c] != "":
+			err = v.Keys(keyNames[c])
+		default:
+			err = v.Keys(string(c))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Screenshot saves what the machine's screen shows, as a PNG picture.
+func (v *VM) Screenshot(path string) error {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	_, err = v.QMP("screendump", map[string]any{"filename": path, "format": "png"})
+	return err
 }

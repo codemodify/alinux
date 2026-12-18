@@ -84,7 +84,7 @@ The settings test installs through the installer window, then changes settings f
 command line and the window. It works with either image:
 
 ```sh
-scripts/qemu-settings-e2e.py --iso build/out/*.iso --out build/settings
+scripts/qemu-settings-e2e.gos --iso build/out/*.iso --out build/settings
 ```
 
 `system-config` and `installer` use goframework from a local checkout:

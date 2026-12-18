@@ -20,6 +20,7 @@ type fakeAgent struct {
 	files map[string]*bytes.Buffer
 	open  map[int]string
 	next  int
+	keys  []string // what send-key pressed, each press its keys joined with +
 }
 
 func (f *fakeAgent) serve(t *testing.T, socket string, qmp bool) {
@@ -73,6 +74,12 @@ func (f *fakeAgent) handle(command string, args map[string]any) any {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch command {
+	case "send-key":
+		var names []string
+		for _, key := range args["keys"].([]any) {
+			names = append(names, key.(map[string]any)["data"].(string))
+		}
+		f.keys = append(f.keys, strings.Join(names, "+"))
 	case "guest-exec":
 		input, _ := base64.StdEncoding.DecodeString(args["input-data"].(string))
 		f.files["stdout"] = bytes.NewBuffer(bytes.ToUpper(input))
@@ -161,6 +168,12 @@ func TestMachineTalk(t *testing.T) {
 	}
 	if err := v.Download("/tmp/file", back); err == nil {
 		t.Fatal("a download wrote over a file")
+	}
+	if err := v.Type("Ab 7.\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(agent.keys, " "); got != "shift+a b spc 7 dot ret" {
+		t.Fatalf("typing pressed %s", got)
 	}
 	if got, err := v.Config(); err != nil || len(got.Devices) != 2 {
 		t.Fatalf("vm.json lost the devices: %+v %v", got, err)

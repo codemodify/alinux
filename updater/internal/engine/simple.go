@@ -155,12 +155,18 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err = sandbox(root, "/usr/bin/systemd-machine-id-setup"); err != nil {
 		return err
 	}
-	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "systemd-timesyncd.service", "system-configd.service", "qemu-guest-agent.service"} {
+	// The same services as the two-copy layout's, but its own checks: the firewall from the
+	// first start, logs rotated, Bluetooth when a desktop brings it.
+	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "systemd-timesyncd.service",
+		"system-configd.service", "qemu-guest-agent.service", "system-config-firewall.service", "logrotate.timer", "bluetooth.service"} {
 		if exists(filepath.Join(root, "usr/lib/systemd/system", unit)) {
 			if err = sandbox(root, "/usr/bin/systemctl", "enable", unit); err != nil {
 				return err
 			}
 		}
+	}
+	if err = sandbox(root, "/usr/bin/systemctl", "set-default", distro.target()); err != nil {
+		return err
 	}
 	if err = os.Remove(filepath.Join(root, "etc/resolv.conf")); err != nil && !os.IsNotExist(err) {
 		return err

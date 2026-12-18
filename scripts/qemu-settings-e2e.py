@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Install with the installer's window, then use system-config, in disposable QEMU.
 
+The test itself is qemu-settings-e2e.gos now. This file stays only for clinux's
+qemu-desktop-test.py and try-vm.py, which use its console helpers, until they move
+to Go Script too.
+
 The installer and the settings window are driven by key presses on the machine's
 own console. Changes are checked in the system, not in what system-config says.
 Wi-Fi uses the kernel's simulated radios. Nothing of the host is shared.
