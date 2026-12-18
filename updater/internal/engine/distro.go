@@ -151,7 +151,7 @@ func (d *Distro) complete() error {
 		d.Start = "terminal"
 	}
 	if d.Disk.SystemGiB == 0 {
-		d.Disk.SystemGiB = 12
+		d.Disk.SystemGiB = 4
 	}
 	if d.Defaults.Hostname == "" {
 		d.Defaults.Hostname = d.ID
@@ -172,8 +172,8 @@ func (d *Distro) complete() error {
 		return errors.New("source.key is the signing key's fingerprint: 40 hexadecimal capitals")
 	case d.Start != "terminal" && d.Start != "graphical":
 		return errors.New("start is terminal or graphical")
-	case d.Disk.SystemGiB < 12 || d.Disk.SystemGiB > 200:
-		return errors.New("disk.system_gib is 12 to 200")
+	case d.Disk.SystemGiB < 4 || d.Disk.SystemGiB > 200:
+		return errors.New("disk.system_gib is 4 to 200")
 	case !validHostname.MatchString(d.Defaults.Hostname):
 		return errors.New("defaults.hostname is not a machine name")
 	case d.Defaults.User != "" && (!validDefaultUser.MatchString(d.Defaults.User) || d.Defaults.User == "root"):
@@ -202,8 +202,8 @@ func (d *Distro) complete() error {
 	return nil
 }
 
-// minimumDisk is room for the boot partition, both systems and 9 GiB of data.
-func (d Distro) minimumDisk() int64 { return int64(1+2*d.Disk.SystemGiB+9) << 30 }
+// minimumDisk is room for the boot partition (512 MiB), both systems and 5 GiB of data.
+func (d Distro) minimumDisk() int64 { return 512<<20 + int64(2*d.Disk.SystemGiB+5)<<30 }
 
 // osRelease names the system, and the layers below it down to Arch.
 func (d Distro) osRelease() string {

@@ -22,6 +22,7 @@ const secureBootKeys = Data + "/secure-boot"
 
 const (
 	ukiName        = "system.efi"
+	signedMarker   = "signed"
 	globalVariable = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
 )
 
@@ -109,7 +110,7 @@ func readSecureBootStatus() (secureBootStatus, error) {
 	}
 	core, err := os.ReadFile("/usr/lib/system-update/core-id")
 	if err == nil {
-		s.Signed = exists(filepath.Join("/boot/system", strings.TrimSpace(string(core)), ukiName))
+		s.Signed = exists(filepath.Join("/boot/system", strings.TrimSpace(string(core)), signedMarker))
 	}
 	return s, nil
 }

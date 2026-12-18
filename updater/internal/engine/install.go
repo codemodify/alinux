@@ -84,7 +84,7 @@ func install(args []string) error {
 		return err
 	}
 	system := fmt.Sprintf("+%dG", distro.Disk.SystemGiB)
-	if err = run("sgdisk", "-n", "1:0:+1G", "-t", "1:EF00", "-c", "1:system-esp", "-n", "2:0:"+system, "-t", "2:8300", "-c", "2:system-a", "-n", "3:0:"+system, "-t", "3:8300", "-c", "3:system-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:system-data", diskPath); err != nil {
+	if err = run("sgdisk", "-n", "1:0:+512M", "-t", "1:EF00", "-c", "1:system-esp", "-n", "2:0:"+system, "-t", "2:8300", "-c", "2:system-a", "-n", "3:0:"+system, "-t", "3:8300", "-c", "3:system-b", "-n", "4:0:0", "-t", "4:8300", "-c", "4:system-data", diskPath); err != nil {
 		return err
 	}
 	if err = run("partprobe", diskPath); err != nil {

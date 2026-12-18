@@ -36,7 +36,7 @@ type Distro struct {
 // ReadDistro reads the definition, or gives alinux's own values without one.
 func ReadDistro(path string) Distro {
 	d := Distro{Name: "alinux"}
-	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 12, "alinux", "en_US.UTF-8"
+	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 4, "alinux", "en_US.UTF-8"
 	if text, err := os.ReadFile(path); err == nil {
 		// system-install reads the same file and refuses a damaged one.
 		_ = json.Unmarshal(text, &d)
@@ -46,7 +46,8 @@ func ReadDistro(path string) Distro {
 
 // MinimumDisk is the smallest disk in GiB: the start partition, two system slots and
 // room for files.
-func (d Distro) MinimumDisk() int { return 1 + 2*d.Disk.SystemGiB + 9 }
+// MinimumDisk is in whole GiB: the boot partition (512 MiB), both systems and 5 GiB of data.
+func (d Distro) MinimumDisk() int { return 2*d.Disk.SystemGiB + 6 }
 
 // Choices are what the machine offers to choose from.
 type Choices struct {

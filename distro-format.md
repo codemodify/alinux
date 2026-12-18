@@ -21,7 +21,7 @@ build the installer image and to update installed machines.
   "parent": "blinux",
   "packages": ["clinux-desktop"],
   "start": "graphical",
-  "disk": { "system_gib": 12 },
+  "disk": { "system_gib": 6 },
   "defaults": { "hostname": "clinux", "language": "en_US.UTF-8" }
 }
 ```
@@ -38,7 +38,7 @@ build the installer image and to update installed machines.
 | `start` | No | `terminal` (default) or `graphical` |
 | `installer.packages` | With `installer` | Packages the spinoff's own installer needs on the installer image. Machines do not get them. |
 | `installer.command` | With `installer` | Program the image's first console runs in place of the terminal installer: a name, or a path in `/usr/bin` or `/usr/lib`. If it fails, the terminal installer starts. |
-| `disk.system_gib` | No | Size of each system copy. Default 12. |
+| `disk.system_gib` | No | Size of each system copy, 4 to 200 GiB. Default 4. The disk needs both copies, 512 MiB to start from and 5 GiB of data. |
 | `defaults` | No | Starting values for a new installation: `hostname`, `language`, and the first `user` and `password` that the installer's form starts with (the person may change them). The language is one that blinux builds into every system: for now only `en_US.UTF-8`, besides `C.UTF-8`. Updates never reapply them. |
 
 Rules:

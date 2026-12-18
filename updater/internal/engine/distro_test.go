@@ -9,10 +9,10 @@ import (
 
 func TestDistro(t *testing.T) {
 	d, err := parseDistro([]byte(`{"format":1,"id":"codalinux","name":"CodaLinux","packages":["codalinux-desktop"],"start":"graphical","disk":{"system_gib":16}}`))
-	if err != nil || d.target() != "graphical.target" || d.minimumDisk() != 42<<30 || d.Defaults.Hostname != "codalinux" || !strings.Contains(d.osRelease(), "ID=codalinux\n") {
+	if err != nil || d.target() != "graphical.target" || d.minimumDisk() != 512<<20+37<<30 || d.Defaults.Hostname != "codalinux" || !strings.Contains(d.osRelease(), "ID=codalinux\n") {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 34<<30 || d.Installer != nil {
+	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 512<<20+13<<30 || d.Installer != nil {
 		t.Fatalf("%+v %v", d, err)
 	}
 	if d, err = parseDistro([]byte(`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"user","password":"1"}}`)); err != nil || d.Defaults.User != "user" || d.Defaults.Password != "1" {
@@ -33,7 +33,7 @@ func TestDistro(t *testing.T) {
 		`{"format":1,"id":"a","name":"A","packages":["x","x"]}`, `{"format":1,"id":"a","name":"A","packages":["a"]}`,
 		`{"format":1,"id":"a","name":"A\"\nB","packages":[]}`, `{"format":1,"id":"blinux","name":"A","packages":[]}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"script":"x"}`, `{"format":1,"id":"a","name":"A","packages":[]} x`,
-		`{"format":1,"id":"a","name":"A","packages":[],"start":"web"}`, `{"format":1,"id":"a","name":"A","packages":[],"disk":{"system_gib":4}}`,
+		`{"format":1,"id":"a","name":"A","packages":[],"start":"web"}`, `{"format":1,"id":"a","name":"A","packages":[],"disk":{"system_gib":3}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"source":{"url":"https://example.org","key":"k"}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"root"}}`,
 		`{"format":1,"id":"a","name":"A","packages":[],"defaults":{"user":"Ann"}}`,

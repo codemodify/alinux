@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// buildBoot makes a new system's boot files: its kernel and initramfs, and, when the
-// machine has Secure Boot keys in keys, a unified kernel image signed with them.
+// buildBoot makes a new system's boot file: one image with its kernel, initramfs and
+// command line, signed when the machine has Secure Boot keys in keys.
 func buildBoot(root, esp, keys string, d *Deployment) error {
 	paths, err := filepath.Glob(filepath.Join(root, "usr/lib/modules/*/vmlinuz"))
 	if err != nil {
@@ -29,31 +29,28 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 	if err = os.MkdirAll(inside, 0755); err != nil {
 		return err
 	}
-	if err = copyFile(paths[0], filepath.Join(inside, "vmlinuz-linux")); err != nil {
-		return err
-	}
 	if err = sandbox(root, "/usr/bin/depmod", "-a", d.Kernel); err != nil {
 		return err
 	}
-	build := []string{"/usr/bin/mkinitcpio", "-k", d.Kernel, "-g", "/boot/system/" + d.Core + "/initramfs-linux.img"}
-	names := []string{"vmlinuz-linux", "initramfs-linux.img"}
-	signed := withSecureBoot(keys)
-	if signed {
-		// The same command line as the entry's: Secure Boot ignores the entry's.
-		if err = durableWrite(filepath.Join(inside, "cmdline"), []byte(kernelOptions(*d)+"\n"), 0644); err != nil {
-			return err
-		}
-		build = append(build, "-U", "/boot/system/"+d.Core+"/"+ukiName, "--cmdline", "/boot/system/"+d.Core+"/cmdline")
-		names = append(names, ukiName)
-	}
-	if err = sandbox(root, build...); err != nil {
+	// One file starts the system: the kernel, its initramfs and its command line in a
+	// single image, signed where the machine has Secure Boot keys. The command line is
+	// the entry's too: Secure Boot ignores the entry's.
+	if err = durableWrite(filepath.Join(inside, "cmdline"), []byte(kernelOptions(*d)+"\n"), 0644); err != nil {
 		return err
 	}
-	if signed {
-		if err = os.Remove(filepath.Join(inside, "cmdline")); err != nil {
+	if err = sandbox(root, "/usr/bin/mkinitcpio", "-k", d.Kernel, "-U", "/boot/system/"+d.Core+"/"+ukiName, "--cmdline", "/boot/system/"+d.Core+"/cmdline"); err != nil {
+		return err
+	}
+	if err = os.Remove(filepath.Join(inside, "cmdline")); err != nil {
+		return err
+	}
+	names := []string{ukiName}
+	if withSecureBoot(keys) {
+		if err = sbctl(keys, "--quiet", "sign", filepath.Join(inside, ukiName)); err != nil {
 			return err
 		}
-		if err = sbctl(keys, "--quiet", "sign", filepath.Join(inside, ukiName)); err != nil {
+		// Says that the image is signed; it is not itself part of starting.
+		if err = durableWrite(filepath.Join(inside, signedMarker), nil, 0644); err != nil {
 			return err
 		}
 	}
@@ -79,10 +76,7 @@ func entryText(d Deployment) string {
 	if name == "" {
 		name = "alinux"
 	}
-	if d.BootHashes[ukiName] != "" {
-		return fmt.Sprintf("title %s %s\nefi /system/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
-	}
-	return fmt.Sprintf("title %s %s\nlinux /system/%s/vmlinuz-linux\ninitrd /system/%s/initramfs-linux.img\noptions %s\n", name, d.ID, d.Core, d.Core, kernelOptions(d))
+	return fmt.Sprintf("title %s %s\nefi /system/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
 }
 
 // kernelOptions is a system's kernel command line. It is the same for its trial and
@@ -126,7 +120,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if !strings.EqualFold(actual, i.ESP) {
 		return errors.New("mounted ESP differs from installation identity")
 	}
-	if len(d.BootHashes) < 2 || len(d.BootHashes) > 3 || d.BootHashes["vmlinuz-linux"] == "" || d.BootHashes["initramfs-linux.img"] == "" || len(d.BootHashes) == 3 && d.BootHashes[ukiName] == "" {
+	if len(d.BootHashes) != 1 || d.BootHashes[ukiName] == "" {
 		return errors.New("incomplete verified boot artifact manifest")
 	}
 	bootSource := filepath.Join(s.Root, "operations", d.ID, "boot/system", d.Core)

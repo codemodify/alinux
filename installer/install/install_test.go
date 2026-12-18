@@ -11,13 +11,13 @@ import (
 )
 
 func TestDistro(t *testing.T) {
-	if d := ReadDistro(""); d.Name != "alinux" || d.MinimumDisk() != 34 || d.Defaults.Hostname != "alinux" {
+	if d := ReadDistro(""); d.Name != "alinux" || d.MinimumDisk() != 14 || d.Defaults.Hostname != "alinux" {
 		t.Fatal(d)
 	}
 	path := filepath.Join(t.TempDir(), "distro.json")
-	os.WriteFile(path, []byte(`{"name":"CodaLinux","disk":{"system_gib":16},"defaults":{"hostname":"coda","language":"de_DE.UTF-8","user":"user","password":"1"},"installer":{"command":"x"}}`), 0o644)
+	os.WriteFile(path, []byte(`{"name":"CodaLinux","disk":{"system_gib":6},"defaults":{"hostname":"coda","language":"de_DE.UTF-8","user":"user","password":"1"},"installer":{"command":"x"}}`), 0o644)
 	d := ReadDistro(path)
-	if d.Name != "CodaLinux" || d.MinimumDisk() != 42 || d.Defaults.Language != "de_DE.UTF-8" {
+	if d.Name != "CodaLinux" || d.MinimumDisk() != 18 || d.Defaults.Language != "de_DE.UTF-8" {
 		t.Fatal(d)
 	}
 	fields, start := Questions(d, Choices{Disks: settings.Options("/dev/vda")})
