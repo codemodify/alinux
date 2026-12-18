@@ -270,6 +270,16 @@ func build(args []string) error {
 		if err := os.WriteFile(definition, checked, 0o644); err != nil {
 			return err
 		}
+		var fields struct {
+			ID       string   `json:"id"`
+			Name     string   `json:"name"`
+			Parent   string   `json:"parent"`
+			Packages []string `json:"packages"`
+		}
+		if err := json.Unmarshal(checked, &fields); err != nil {
+			return fmt.Errorf("the checked definition: %w", err)
+		}
+		depends := append([]string{fields.Parent}, fields.Packages...)
 		dir := filepath.Join(work, "distro")
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			return err
@@ -277,7 +287,8 @@ func build(args []string) error {
 		if err := copyFile(filepath.Join(root, "packaging/distro/PKGBUILD"), filepath.Join(dir, "PKGBUILD")); err != nil {
 			return err
 		}
-		if err := run(dir, append(makepkg, "DISTRO_FILE="+definition, "ALINUX_VERSION="+version,
+		if err := run(dir, append(makepkg, "DISTRO_FILE="+definition, "DISTRO_ID="+fields.ID, "DISTRO_NAME="+fields.Name,
+			"DISTRO_DEPENDS="+strings.Join(depends, " "), "ALINUX_VERSION="+version,
 			"BUILDDIR="+filepath.Join(work, "tmp-distro")), "makepkg", "--nodeps", "--sign", "--key", key, "--noconfirm"); err != nil {
 			return err
 		}

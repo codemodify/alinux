@@ -1,12 +1,12 @@
 # The package a spinoff's systems consist of. Run by scripts/build-packages.gos, which
-# sets DISTRO_FILE to the checked definition.
-_field() { python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print("\n".join(v) if isinstance(v,list) else v)' "${DISTRO_FILE:?}" "$1"; }
-pkgname="$(_field id)"
+# sets DISTRO_FILE to the checked definition, and DISTRO_ID, DISTRO_NAME and
+# DISTRO_DEPENDS (its parent and its packages) from it.
+pkgname=${DISTRO_ID:?}
 pkgver=${ALINUX_VERSION:?}
 pkgrel=1
-pkgdesc="The complete $(_field name) system"
+pkgdesc="The complete ${DISTRO_NAME:?} system"
 arch=(any)
 license=(custom)
-mapfile -t depends < <(_field parent; _field packages | sed '/^$/d')
+read -ra depends <<<"${DISTRO_DEPENDS:?}"
 
 package() { install -Dm644 "$DISTRO_FILE" "$pkgdir/usr/lib/system-update/distro.json"; }
