@@ -24,8 +24,7 @@ package_alinux() {
   arch=(any)
   mapfile -t depends < <(sed 's/#.*//' "$ALINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
   depends+=(system-update system-keyring system-config)
-  # Which layer this system is, when no spinoff's definition says more.
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/system-update/layer" <<<alinux
+  # A layer above (blinux) writes /usr/lib/system-update/layer; without it this is alinux.
 }
 
 package_system-update() {

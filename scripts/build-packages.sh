@@ -24,7 +24,8 @@ while [[ "${1:-}" == --* ]]; do
 done
 version="${1:-0.1.$(git -C "$root" rev-list --count HEAD)}"
 [[ "$version" =~ ^[0-9][0-9.]*$ ]] || { echo "build-packages: invalid version $version" >&2; exit 2; }
-build="$root/build"
+# ALINUX_BUILD puts the output elsewhere: a layer or spinoff building on alinux.
+build="${ALINUX_BUILD:-$root/build}"
 export GNUPGHOME="${ALINUX_SIGNING_HOME:-$root/.dev-key}"
 if [[ -z "${ALINUX_SIGNING_HOME:-}" && ! -d "$GNUPGHOME" ]]; then
   install -dm700 "$GNUPGHOME"

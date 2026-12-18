@@ -9,7 +9,8 @@
 # --distro makes the image of a spinoff, see scripts/build-packages.sh.
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-build="$root/build"
+# ALINUX_BUILD puts the output elsewhere: a layer or spinoff building on alinux.
+build="${ALINUX_BUILD:-$root/build}"
 # mkarchiso leaves files owned by the namespace's mapped users.
 remove_work() { unshare --user --map-auto --map-root-user -- rm -rf "$build/work"; }
 if [[ "$EUID" -ne 0 ]]; then
@@ -101,6 +102,14 @@ if installer:
         command.write(installer["command"] + "\n")
 ' "$build/distro.json" "$build/profile/packages.x86_64" "$share/installer-command"
 fi
+# The image carries the name of what it installs: the layer, or the spinoff's.
+name="$system"
+[[ ! -f "$build/distro.json" ]] || name="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$build/distro.json")"
+[[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9\ ._+-]*$ ]] || { echo "build-iso: unusual name $name" >&2; exit 1; }
+sed -i "s/alinux installer/$name installer/g; s/NAME=\\\\\"alinux\\\\\"/NAME=\\\\\"$name\\\\\"/" \
+  "$build/profile/airootfs/etc/pacman.d/hooks/alinux-live-name.hook" "$build/profile/efiboot/loader/entries/01-alinux.conf" \
+  "$build/profile/airootfs/etc/motd"
+sed -i "s/^iso_name=.*/iso_name=\"$system\"/; s/^iso_application=.*/iso_application=\"$name installer\"/; s/^install_dir=.*/install_dir=\"$system\"/" "$build/profile/profiledef.sh"
 "${pac[@]}" -Sp --print-format '%l' "$system" >"$share/offline-install/package-urls.txt"
 "${pac[@]}" -Sw "$system"
 python3 -I - "$share/offline-install" "$plan/db/sync" "$build/cache" "$build/repository" <<'PY'
