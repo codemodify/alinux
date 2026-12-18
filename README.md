@@ -72,8 +72,11 @@ another inside it): give the command at least 14G.
 
 ```sh
 scripts/qemu-generation-e2e.py --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
-  --system-date 2026-11-22 --update-date 2026-12-12
+  --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
 ```
+
+`--layer` names the layer that built the image: the test builds the update's packages with
+its scripts/build-packages.sh, so the update keeps that layer's own packages.
 
 The settings test installs through the installer window, then changes settings from the
 command line and the window. It works with either image:

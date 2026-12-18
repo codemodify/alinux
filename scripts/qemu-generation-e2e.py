@@ -82,6 +82,7 @@ class Harness:
     def __init__(self, args):
         self.args = args
         self.out = args.out.resolve()
+        self.layer = args.layer.resolve()
         self.vm = fixture.VM(self.out)
         self.started = False
         self.phase = "setup"
@@ -187,10 +188,10 @@ class Harness:
         """Put a newer set of alinux's packages in the guest's local source."""
         env = dict(os.environ, ALINUX_TEST_BROKEN_HEALTH="1") if broken else None
         with (self.out / ("packages-" + step + ".log")).open("wb") as log:
-            subprocess.run([str(ROOT / "scripts/build-packages.sh"), *self.distro_options(), self.own_version(step)], cwd=ROOT, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
+            subprocess.run([str(self.layer / "scripts/build-packages.sh"), *self.distro_options(), self.own_version(step)], cwd=self.layer, check=True, stdout=log, stderr=subprocess.STDOUT, env=env)
         archive = self.out / ("packages-" + step + ".tar")
         with tarfile.open(archive, "w") as tar:
-            for path in sorted((ROOT / "build/repository").iterdir()):
+            for path in sorted((self.layer / "build/repository").iterdir()):
                 tar.add(path, arcname=path.name)
         self.vm.upload(archive, "/tmp/alinux-e2e-packages.tar")
         self.guest(["/bin/bash", "-c", "rm -f /system-data/repository/* && tar --no-same-owner -C /system-data/repository -xf /tmp/alinux-e2e-packages.tar && rm /tmp/alinux-e2e-packages.tar"])
@@ -374,6 +375,7 @@ def arguments(argv=None):
     parser.add_argument("--update-date", type=datetime.date.fromisoformat, required=True, help="later Arch Archive YYYY-MM-DD with a different kernel")
     parser.add_argument("--distro", type=Path, help="the definition file the image was built with")
     parser.add_argument("--packages", type=Path, help="the folder of packages it was built with")
+    parser.add_argument("--layer", type=Path, default=ROOT, help="the layer whose scripts/build-packages.sh made the image, such as ../blinux; alinux by default")
     parser.add_argument("--user", default="alinux-test")
     parser.add_argument("--ram", default="12G")
     parser.add_argument("--cpus", type=int, default=4)

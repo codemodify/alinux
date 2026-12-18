@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -184,6 +185,10 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	planArgs = append(planArgs, pkgs...)
 	planOut, err := exec.Command("pacman", planArgs...).Output()
 	if err != nil {
+		var failed *exec.ExitError
+		if errors.As(err, &failed) && len(bytes.TrimSpace(failed.Stderr)) > 0 {
+			return nil, fmt.Errorf("cannot record exact resolved package plan: %w: %s", err, bytes.TrimSpace(failed.Stderr))
+		}
 		return nil, fmt.Errorf("cannot record exact resolved package plan: %w", err)
 	}
 	var files []string
