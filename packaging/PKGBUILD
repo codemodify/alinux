@@ -23,7 +23,7 @@ package_alinux() {
   pkgdesc="The complete alinux base system"
   arch=(any)
   mapfile -t depends < <(sed 's/#.*//' "$ALINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
-  depends+=(system-update system-keyring system-config)
+  depends+=(system-update system-keyring system-config system-installer)
   # A layer above (blinux) writes /usr/lib/system-update/layer; without it this is alinux.
 }
 
@@ -85,4 +85,10 @@ package_system-installer() {
   pkgdesc="Installs alinux from a terminal window"
   depends=(system-update kbd systemd)
   install -Dm755 "$srcdir/system-install-tui" "$pkgdir/usr/bin/system-install-tui"
+  # Scripts in first-login.d finish an installation once for each person, at login.
+  install -Dm755 "$srcdir/system-first-login" "$pkgdir/usr/lib/system-installer/system-first-login"
+  install -dm755 "$pkgdir/usr/lib/system-installer/first-login.d"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$ALINUX_SOURCE/installer/systemd/user/system-first-login.service"
+  install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
+  ln -s ../system-first-login.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-first-login.service"
 }

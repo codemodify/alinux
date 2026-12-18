@@ -1,0 +1,11 @@
+[Unit]
+Description=Finish the installation for this person: scripts that run once
+ConditionDirectoryNotEmpty=/usr/lib/system-installer/first-login.d
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/system-installer/system-first-login
+Nice=10
+
+[Install]
+WantedBy=default.target
