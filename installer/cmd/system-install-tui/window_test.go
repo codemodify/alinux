@@ -86,7 +86,7 @@ func TestInstall(t *testing.T) {
 	see(t, d, "Erase this disk?")
 	d.Press("tab", "enter")
 	see(t, d, "Restart now")
-	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] != settings.On {
+	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] != settings.Off { // alinux does not encrypt
 		t.Fatal(f.installed, f.layout)
 	}
 	d.Press("enter")

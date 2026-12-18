@@ -1,10 +1,11 @@
 # alinux design
 
 On 2026-12-17 the owner split the system into three layers, each in its own repository:
-alinux (Arch with system-config, system-update and system-installer), alinux (sandboxes,
+alinux (Arch with system-config, system-update and system-installer), blinux (sandboxes,
 two system copies, encryption, Secure Boot, hibernation, Go) and clinux (the desktop).
-This document comes from the time when alinux and alinux were one; the sandbox part now
-lives in alinux's repository.
+This document comes from the time when alinux and blinux were one; the sandbox part now
+lives in blinux's repository. The two system copies, encryption, Secure Boot and
+hibernation below are blinux's; alinux's own layout is in "alinux's layout".
 
 Approved by the owner as the starting point, 2026-12-13. The code comes from a
 prototype in the sibling repository `codalinux`.
@@ -47,7 +48,19 @@ alinux works alone and never names a spinoff or a desktop. A spinoff is one
 [definition file](distro-format.md) plus its own packages. A small test spinoff
 keeps this true.
 
-## System updates
+## alinux's layout
+
+alinux stays as close to Arch as it can. Its disk is a start-up partition (512 MiB,
+`system-esp`) and one root (`system-root`), with no encryption. systemd-boot starts a
+unified kernel image, which mkinitcpio rebuilds when pacman changes the kernel.
+`system-update` updates the system in place with pacman, keys first, then the system's
+packages, the administrator's extra packages and the machine's drivers. Before pacman
+replaces the kernel, a pacman hook keeps the running kernel's image as
+`alinux-previous.efi`, with its modules, which are put back after the change.
+`system-update back` starts that kernel once. The minimum disk is the system size plus
+4.5 GiB: 8.5 GiB by default.
+
+## System updates (blinux)
 
 The disk holds two complete systems and a separate data area. The running system is
 read-only. An update:
@@ -104,12 +117,12 @@ Arch packages. Until real machines exist, a local folder serves this purpose.
 Our programs should avoid linking to Arch libraries, so that an Arch change cannot
 break them. The sandbox tool links to pacman's library today and should stop.
 
-## Disk
+## Disk (blinux)
 
 | Part | Default size | Holds |
 |---|---|---|
-| Boot | 1 GiB | Boot loader and kernels |
-| System A and B | 12 GiB each | One complete system each |
+| Boot | 512 MiB | Boot loader and one start-up image per system |
+| System A and B | 4 GiB each (clinux: 6) | One complete system each |
 | Data | Remainder | Homes, settings, sandboxes, downloads |
 
 **Encryption** is a question of the installer, answered yes unless the person says no.

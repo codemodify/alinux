@@ -11,11 +11,15 @@ import (
 )
 
 func TestDistro(t *testing.T) {
-	if d := ReadDistro(""); d.Name != "alinux" || d.MinimumDisk() != 14 || d.Defaults.Hostname != "alinux" {
+	if d := ReadDistro(""); d.Name != "alinux" || d.TwoCopies() || d.MinimumDisk() != 9 || d.Defaults.Hostname != "alinux" {
 		t.Fatal(d)
 	}
 	path := filepath.Join(t.TempDir(), "distro.json")
-	os.WriteFile(path, []byte(`{"name":"CodaLinux","disk":{"system_gib":6},"defaults":{"hostname":"coda","language":"de_DE.UTF-8","user":"user","password":"1"},"installer":{"command":"x"}}`), 0o644)
+	os.WriteFile(filepath.Join(filepath.Dir(path), "layer"), []byte("blinux\n"), 0o644)
+	if d := ReadDistro(path); d.Name != "blinux" || !d.TwoCopies() || d.MinimumDisk() != 14 || d.Defaults.Hostname != "blinux" {
+		t.Fatal(d)
+	}
+	os.WriteFile(path, []byte(`{"id":"coda","parent":"blinux","name":"CodaLinux","disk":{"system_gib":6},"defaults":{"hostname":"coda","language":"de_DE.UTF-8","user":"user","password":"1"},"installer":{"command":"x"}}`), 0o644)
 	d := ReadDistro(path)
 	if d.Name != "CodaLinux" || d.MinimumDisk() != 18 || d.Defaults.Language != "de_DE.UTF-8" {
 		t.Fatal(d)

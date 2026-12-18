@@ -76,6 +76,15 @@ func install(args []string) error {
 	if _, err = fmt.Sscan(sizeText, &size); err != nil {
 		return err
 	}
+	if !distro.twoCopies() {
+		if *encrypt {
+			return fmt.Errorf("%s keeps the disk as Arch does; blinux encrypts it", distro.Name)
+		}
+		if size < distro.simpleMinimum() {
+			return fmt.Errorf("%s needs a disk of at least %d GiB", distro.Name, distro.simpleMinimum()>>30)
+		}
+		return installSimple(distro, diskPath, *user, password, machine)
+	}
 	if size < distro.minimumDisk() {
 		return fmt.Errorf("%s needs a disk of at least %d GiB", distro.Name, distro.minimumDisk()>>30)
 	}

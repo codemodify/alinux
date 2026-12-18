@@ -1,0 +1,12 @@
+# After the kernel changed: the previous kernel's modules back in place, older ones gone.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Putting back the previous kernel's modules...
+When = PostTransaction
+Exec = /usr/bin/system-update internal-kernel post

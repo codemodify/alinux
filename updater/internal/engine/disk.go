@@ -252,6 +252,9 @@ func hibernationOff() error {
 // turns hardware watchdogs off meanwhile: their timers lose their settings with the
 // power, and would reset the machine shortly after it has come back.
 func aroundHibernation(when string) error {
+	if d, err := readDistro("/" + distroFile); err == nil && !d.twoCopies() {
+		return nil // alinux: no trial start to protect
+	}
 	const folder = "/run/system-update/hibernation/"
 	switch when {
 	case "pre":

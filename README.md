@@ -11,7 +11,10 @@ machines, containers, and as the base of the other layers.
 | clinux | the desktop, Terminal, App Katalog | [clinux](https://github.com/codemodify/clinux) |
 
 The tools here serve every layer. Each partition and folder they manage carries the
-tool's name: `system-esp`, `system-a`, `system-b`, `system-data`.
+tool's name. alinux's disk is Arch's: a start-up partition (`system-esp`, 512 MiB) and one
+root (`system-root`). Updates change it in place with pacman, and the kernel that ran
+before stays, to start once with `system-update back` if the new one fails. blinux's disk
+has two system copies and a data partition (`system-a`, `system-b`, `system-data`).
 
 This is an early version for its developers. Do not install it on a disk whose
 contents matter. The design and its state are in [design.md](design.md).
@@ -24,9 +27,9 @@ contents matter. The design and its state are in [design.md](design.md).
 | `system-config-tui` | The same in a window |
 | `system-install-tui` | Install to a disk. The installer image opens it by itself |
 | `system-install` | Install to a disk from the command line or a script |
-| `sudo system-update` | Prepare the latest system for the next restart |
-| `sudo system-update back` | Return to the previous system |
-| `system-update status` | Show the systems on this machine |
+| `sudo system-update` | Update. alinux: in place, with pacman. blinux: prepare a new system copy for the next restart |
+| `sudo system-update back` | alinux: start the previous kernel once. blinux: return to the previous system |
+| `system-update status` | Show the kernels or systems on this machine |
 
 Extra Arch packages, such as drivers, are added with
 `system-config do updates add name=PACKAGE`. The next update builds them into the new system.
@@ -55,12 +58,20 @@ Needs an Arch machine with `archiso` and Go. Nothing runs as root.
 scripts/build-iso.sh                       # build/out/*.iso, from current Arch
 ```
 
-The VM test installs an older Arch and updates it, so its image uses a past date. Its machine
-takes 12G of memory (and runs another inside it): give the command at least 14G.
+The VM tests install an older Arch and update it, so their images use a past date.
+alinux's own layout, in a 4G machine:
 
 ```sh
 scripts/build-iso.sh --arch-date 2026-11-22
-scripts/qemu-generation-e2e.py --iso build/out/*.iso --out build/e2e \
+scripts/qemu-simple-e2e.py --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
+```
+
+The two-copy layout, with a blinux image (`../blinux/scripts/build-iso.sh --arch-date
+2026-11-22`, output in blinux's build/out). Its machine takes 12G of memory (and runs
+another inside it): give the command at least 14G.
+
+```sh
+scripts/qemu-generation-e2e.py --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
   --system-date 2026-11-22 --update-date 2026-12-12
 ```
 

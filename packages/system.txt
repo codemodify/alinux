@@ -31,8 +31,6 @@ systemd-resolvconf
 iptables
 nftables
 
-# Checking a new system in a virtual machine
-qemu-system-x86
-qemu-img
-edk2-ovmf
+# A virtual machine's host can talk to the system (blinux adds QEMU, to check a new
+# system copy)
 qemu-guest-agent

@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,17 +27,21 @@ const DistroFile = "/usr/share/system-update/distro.json"
 // Distro is what the installer says about the system it installs. The image's
 // definition file has every value filled in by the build.
 type Distro struct {
-	Name string
-	Disk struct {
+	ID, Name, Parent string
+	Disk             struct {
 		SystemGiB int `json:"system_gib"`
 	}
 	Defaults struct{ Hostname, Language, User, Password string }
 }
 
-// ReadDistro reads the definition, or gives alinux's own values without one.
+// ReadDistro reads the definition, or gives a layer's own values without one: the
+// layer the file "layer" next to it names, or alinux.
 func ReadDistro(path string) Distro {
-	d := Distro{Name: "alinux"}
-	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 4, "alinux", "en_US.UTF-8"
+	d := Distro{ID: "alinux", Name: "alinux"}
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "layer")); err == nil && strings.TrimSpace(string(b)) == "blinux" {
+		d.ID, d.Name, d.Parent = "blinux", "blinux", "alinux"
+	}
+	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 4, d.ID, "en_US.UTF-8"
 	if text, err := os.ReadFile(path); err == nil {
 		// system-install reads the same file and refuses a damaged one.
 		_ = json.Unmarshal(text, &d)
@@ -44,10 +49,18 @@ func ReadDistro(path string) Distro {
 	return d
 }
 
-// MinimumDisk is the smallest disk in GiB: the start partition, two system slots and
-// room for files.
-// MinimumDisk is in whole GiB: the boot partition (512 MiB), both systems and 5 GiB of data.
-func (d Distro) MinimumDisk() int { return 2*d.Disk.SystemGiB + 6 }
+// TwoCopies tells blinux's layout, and its spinoffs', from alinux's single root.
+func (d Distro) TwoCopies() bool { return d.ID == "blinux" || d.Parent == "blinux" }
+
+// MinimumDisk is the smallest disk in whole GiB. Two copies: the start-up partition
+// (512 MiB), both systems and 5 GiB of data. alinux: the start-up partition, the
+// system and 4 GiB for updates in place.
+func (d Distro) MinimumDisk() int {
+	if !d.TwoCopies() {
+		return d.Disk.SystemGiB + 5
+	}
+	return 2*d.Disk.SystemGiB + 6
+}
 
 // Choices are what the machine offers to choose from.
 type Choices struct {
@@ -71,6 +84,11 @@ func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
 	if len(c.Disks) == 1 {
 		start["disk"] = c.Disks[0].Value
 	}
+	encrypt := settings.Field{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true, Options: settings.Titled(settings.On, "Yes", settings.Off, "No"), Help: "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"}
+	if !d.TwoCopies() {
+		start["encrypt"] = settings.Off
+		encrypt.Options, encrypt.Help = settings.Titled(settings.Off, "No"), d.Name+" keeps the disk as Arch does; blinux encrypts it"
+	}
 	return []settings.Field{
 		{ID: "keyboard", Title: "Keyboard", Kind: settings.Choice, Required: true, Options: c.Keyboards, Help: "Used at once, also for the password below"},
 		{ID: "language", Title: "Language", Kind: settings.Choice, Required: true, Options: c.Languages},
@@ -80,7 +98,7 @@ func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
 		{ID: "password", Title: "Password", Kind: settings.Secret, Required: true},
 		{ID: "again", Title: "Password again", Kind: settings.Secret, Required: true},
 		{ID: "disk", Title: "Disk", Kind: settings.Choice, Required: true, Options: c.Disks, Help: "Everything on it is erased"},
-		{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true, Options: settings.Titled(settings.On, "Yes", settings.Off, "No"), Help: "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"},
+		encrypt,
 	}, start
 }
 

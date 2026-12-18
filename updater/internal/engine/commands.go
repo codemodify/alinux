@@ -88,6 +88,11 @@ func Main(args []string) error {
 			return initialize(*root, *disk, *slot)
 		case "internal-install":
 			return install(args)
+		case "internal-kernel":
+			if len(args) != 1 {
+				return errors.New("expected pre or post")
+			}
+			return kernelHook(args[0])
 		case "internal-health":
 			return health()
 		case "internal-verify":
@@ -138,6 +143,9 @@ func Main(args []string) error {
 	}
 	if intent == "status" && assumeYes {
 		return errors.New("--yes has no meaning for status")
+	}
+	if d, err := readDistro("/" + distroFile); err == nil && !d.twoCopies() {
+		return simpleMain(d, intent, asJSON)
 	}
 	s := Store{Metadata}
 	st, err := s.state()

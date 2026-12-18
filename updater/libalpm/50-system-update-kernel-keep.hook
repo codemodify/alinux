@@ -1,0 +1,12 @@
+# Before the kernel changes: keep the running one's start-up image and modules.
+# Before 60-mkinitcpio-remove, which removes the image. Only alinux's layout.
+[Trigger]
+Type = Path
+Operation = Upgrade
+Operation = Remove
+Target = usr/lib/modules/*/vmlinuz
+
+[Action]
+Description = Keeping the running kernel as the previous one...
+When = PreTransaction
+Exec = /usr/bin/system-update internal-kernel pre
