@@ -68,7 +68,7 @@ scripts/gos.sh scripts/build-iso.gos --arch-date 2026-11-22
 scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
 ```
 
-The two-copy layout, with a blinux image (`../blinux/scripts/build-iso.sh --arch-date
+The two-copy layout, with a blinux image (`scripts/gos.sh ../blinux/scripts/build-iso.gos --arch-date
 2026-11-22`, output in blinux's build/out). Its machine takes 12G of memory (and runs
 another inside it): give the command at least 14G.
 

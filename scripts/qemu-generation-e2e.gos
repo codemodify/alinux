@@ -3,7 +3,7 @@
 // A fresh installation and real Arch updates of the two-copy layout, in a disposable
 // local QEMU machine.
 //
-//	../blinux/scripts/build-iso.sh --arch-date 2026-11-22
+//	scripts/gos.sh ../blinux/scripts/build-iso.gos --arch-date 2026-11-22
 //	scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
 //	    --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
 //
@@ -269,15 +269,8 @@ func (h *harness) publishOwnPackages(step string, broken bool) {
 	}
 	log, err := os.Create(filepath.Join(h.out, "packages-"+step+".log"))
 	check(err)
-	// A layer's build is in Go Script or still in bash.
-	script := filepath.Join(h.layer, "scripts/build-packages.gos")
-	if _, err := os.Stat(script); err == nil {
-		args = append([]string{script}, args...)
-		script = filepath.Join(h.root, "scripts/gos.sh")
-	} else {
-		script = filepath.Join(h.layer, "scripts/build-packages.sh")
-	}
-	build := exec.Command(script, append(args, h.ownVersion(step))...)
+	args = append([]string{filepath.Join(h.layer, "scripts/build-packages.gos")}, args...)
+	build := exec.Command(filepath.Join(h.root, "scripts/gos.sh"), append(args, h.ownVersion(step))...)
 	build.Dir, build.Stdout, build.Stderr = h.layer, log, log
 	if broken {
 		build.Env = append(os.Environ(), "ALINUX_TEST_BROKEN_HEALTH=1")
