@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/codemodify/alinux/system-config/devices"
+	"github.com/codemodify/alinux/system-config/internal/linux"
 )
 
 type devicesFlags struct {
@@ -22,6 +24,9 @@ type listed struct {
 	Files      []string          `json:"files"`    // the device files that fit it, in order
 	Settings   map[string]string `json:"settings"` // what they give it together
 }
+
+// sound lists the session's speakers and microphones; tests leave it out.
+var sound = linux.SoundDevices
 
 // listDevices shows every device with what a device file can match it by, and the
 // files that fit it: the machine's, then the person's own. It needs no service: it
@@ -52,6 +57,9 @@ func listDevices(out io.Writer, root devices.Root, dirs []string, asJSON bool) e
 		if d.Kind != "" {
 			add(d.Properties())
 		}
+	}
+	for _, p := range sound(context.Background()) {
+		add(p)
 	}
 	for _, d := range m.Devices {
 		if !d.Hub() {
@@ -89,6 +97,9 @@ func title(p map[string]string) string {
 	}
 	if p["Device"] == "" {
 		words = append(words, p["Bus"], p["Slot"], p["Event"])
+	}
+	if p["Kind"] == "speakers" || p["Kind"] == "microphone" {
+		words = append(words, p["Name"])
 	}
 	if name := strings.TrimSpace(p["Maker"] + " " + p["Model"]); name != "" {
 		words = append(words, "("+name+")")

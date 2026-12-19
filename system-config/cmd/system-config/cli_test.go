@@ -165,6 +165,7 @@ func TestListDevices(t *testing.T) {
 		os.MkdirAll(filepath.Dir(path), 0o755)
 		os.WriteFile(path, []byte(text), 0o644)
 	}
+	sound = func(context.Context) []map[string]string { return nil }
 	var out strings.Builder
 	if err := listDevices(&out, devices.Root(root), []string{files}, false); err != nil {
 		t.Fatal(err)

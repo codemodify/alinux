@@ -134,6 +134,12 @@ LeftHanded, Natural and Tap change what is set for every mouse and touchpad, for
 one device. The person's own files, in ~/.config/system-config/devices, come after the
 machine's, so theirs win in their session.
 
+Speakers and microphones are PipeWire's, in the person's session: their own
+system-configd follows PipeWire and applies the files to each one when it appears, at
+login or when a USB or Bluetooth headset comes. Their keys are Kind (speakers or
+microphone), Name, Model, Maker, Vendor, Product, Bus and Form (headset, internal, ...);
+the settings are Default=yes, Volume (0 to 150) and Mute.
+
     # /etc/system-config/devices/photos.device
     [Match]
     Kind=disk

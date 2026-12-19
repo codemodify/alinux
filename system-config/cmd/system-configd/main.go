@@ -85,6 +85,7 @@ func serveUser(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	go linux.WatchSoundDevices(ctx)
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

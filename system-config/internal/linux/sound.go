@@ -31,7 +31,7 @@ type soundDevice struct {
 type pwObject struct {
 	ID   int    `json:"id"`
 	Type string `json:"type"`
-	Info struct {
+	Info *struct {
 		Props  map[string]any `json:"props"`
 		Params struct {
 			Props []struct {
@@ -61,6 +61,9 @@ func (p sound) devices(ctx context.Context) (all []soundDevice, sink, source str
 	for _, o := range objects {
 		switch o.Type {
 		case "PipeWire:Interface:Node":
+			if o.Info == nil {
+				continue
+			}
 			class := text(o.Info.Props, "media.class")
 			if class != "Audio/Sink" && class != "Audio/Source" {
 				continue
