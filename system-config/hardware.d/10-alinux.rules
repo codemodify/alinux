@@ -1,7 +1,8 @@
-# The drivers a machine gets for its kind of hardware; see system-update's
-# hardware.go. The firmware a loaded driver asks for needs no rule.
+# The drivers a machine gets for its kind of hardware; see system-config's
+# devices/drivers.go. The firmware a loaded driver asks for needs no rule.
 #   cpu VENDOR_ID PACKAGE...        a processor's vendor_id, from /proc/cpuinfo
 #   pci CLASS VENDOR PACKAGE...     a device's class (its first digits) and vendor, in hexadecimal
+#   usb VENDOR[:PRODUCT] PACKAGE... a USB device's vendor, and product if given, in hexadecimal
 
 # Processor microcode
 cpu GenuineIntel intel-ucode

@@ -380,8 +380,8 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if preserveAccounts {
 		options += "NoExtract = etc/passwd etc/shadow etc/group etc/gshadow etc/subuid etc/subgid\n"
 	}
-	// The new system's boot files are built once, by buildBoot: the kernel's and
-	// sbctl's own steps for them would build and sign files nobody uses.
+	// The new system's boot files are built once, by buildBoot: the kernel's own
+	// step for them would build files nobody uses.
 	hooks := filepath.Join(root, "etc/system-install-hooks")
 	if err := os.MkdirAll(hooks, 0755); err != nil {
 		return err
@@ -435,7 +435,7 @@ func buildLanguages(root string) error {
 }
 
 // skippedHooks are package steps that new systems do without.
-var skippedHooks = []string{"90-mkinitcpio-install.hook", "zz-sbctl.hook"}
+var skippedHooks = []string{"90-mkinitcpio-install.hook"}
 
 // checkOwnPrograms catches an Arch library change that the sandbox tool was not
 // built for, before the long verification.

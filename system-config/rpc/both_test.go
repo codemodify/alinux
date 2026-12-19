@@ -130,7 +130,7 @@ func TestAskForAPassword(t *testing.T) {
 	if _, err := r.Apply(ctx, settings.Request{Area: "network", Section: "s", Values: settings.Values{"v": "x"}}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(asked) != 2 || asked[0] != "Password for ann" || got != (Intent{Op: "apply", Area: "network"}) || theirs["v"] != "x" {
+	if len(asked) != 2 || asked[0] != "Password for ann" || got != (Intent{Op: "apply", Area: "network", Section: "s"}) || theirs["v"] != "x" {
 		t.Fatalf("asked %q, intent %+v, values %v", asked, got, theirs)
 	}
 	r.Ask = nil // nobody to ask

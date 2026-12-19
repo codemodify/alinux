@@ -104,8 +104,9 @@ installer gives the system the ones its machine needs. Every update looks again,
 a new device gets its driver with the next update. Firmware is found by asking each
 loaded driver what it loads, and then finding the package that holds that file.
 Microcode and other drivers come from rules files in
-`/usr/share/system-update/hardware.d`, which packages bring (`updater/hardware.d`
-has alinux's). What was found is in `/etc/system-update.d/hardware.txt`. If a later
+`/usr/share/system-config/hardware.d`, which packages bring (`system-config/hardware.d`
+has alinux's); `system-config drivers` reads the machine and the rules, and
+system-update finds the packages that hold the firmware. What was found is in `/etc/system-update.d/hardware.txt`. If a later
 search fails, the last list stands.
 
 ### Our own software

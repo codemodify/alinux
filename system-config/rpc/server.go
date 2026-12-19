@@ -21,7 +21,7 @@ import (
 type Authorize func(ctx context.Context, who peer.Peer, w Intent, ask func(question string) (answer []byte, ok bool)) error
 
 // Intent is what a request would change.
-type Intent struct{ Op, Area, Action string }
+type Intent struct{ Op, Area, Section, Action string }
 
 // Serve answers connections until the listener closes. Anyone on the machine may
 // read; every change asks authorize.
@@ -168,7 +168,7 @@ func respond(who peer.Peer, e *engine.Engine, authorize Authorize, r request, ou
 	}
 	w := Intent{Op: r.Op}
 	if r.Change != nil {
-		w.Area, w.Action = r.Change.Area, r.Change.Action
+		w.Area, w.Section, w.Action = r.Change.Area, r.Change.Section, r.Change.Action
 	}
 	if err := authorize(ctx, who, w, ask); err != nil {
 		return reply{}, &settings.Error{Code: settings.Denied, Message: err.Error()}

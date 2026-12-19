@@ -9,7 +9,7 @@ import (
 )
 
 func TestHardware(t *testing.T) {
-	const at = "sys/bus/usb/devices/"
+	const at, pci = "sys/bus/usb/devices/", "sys/bus/pci/devices/"
 	h, _ := host(t, map[string]string{
 		"sys/class/dmi/id/sys_vendor": "Maker\n", "sys/class/dmi/id/product_name": "20XX\n", "sys/class/dmi/id/product_version": "Thin Book 7\n",
 		"sys/class/dmi/id/product_serial": "SECRET\n",
@@ -18,10 +18,16 @@ func TestHardware(t *testing.T) {
 		at + "usb1/idVendor":              "1d6b", at + "usb1/bDeviceClass": "09",
 		at + "1-2/idVendor": "046d", at + "1-2/bDeviceClass": "00", at + "1-2/manufacturer": "Logi", at + "1-2/product": "Logi Mouse",
 		at + "1-3/idVendor": "1234", at + "1-3/idProduct": "5678", at + "1-3/serial": "SECRET",
-		at + "1-2/1-2:1.0/x": "",
-	}, map[string]string{"lspci -D -vmm -k -nn": "Slot:\t0000:00:02.0\nClass:\tVGA compatible controller [0300]\nVendor:\tIntel Corporation [8086]\nDevice:\tIris Xe Graphics [9a49]\nRev:\t01\nDriver:\ti915\nModule:\txe\n\n" +
-		"Slot:\t0000:00:14.3\nClass:\tNetwork controller [0280]\nVendor:\tIntel Corporation [8086]\nDevice:\tWi-Fi 6 AX201 [a0f0]\n\n"})
+		at + "1-2/1-2:1.0/x":       "",
+		"proc/modules":             "i915 1 0 - Live 0x0\n",
+		pci + "0000:00:02.0/class": "0x030000\n", pci + "0000:00:02.0/vendor": "0x8086\n", pci + "0000:00:02.0/device": "0x9a49\n",
+		pci + "0000:00:14.3/class": "0x028000\n", pci + "0000:00:14.3/vendor": "0x8086\n", pci + "0000:00:14.3/device": "0xa0f0\n",
+		"usr/share/hwdata/pci.ids": "8086  Intel Corporation\n\t9a49  Iris Xe Graphics\n\ta0f0  Wi-Fi 6 AX201\n",
+	}, nil)
 	if err := os.Symlink("../../usbhid", h.path(at+"1-2/1-2:1.0/driver")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../../bus/pci/drivers/i915", h.path(pci+"0000:00:02.0/driver")); err != nil {
 		t.Fatal(err)
 	}
 	sections, err := hardware{h}.Read(ctx)
@@ -52,7 +58,10 @@ func TestHardware(t *testing.T) {
 	if r := got["usb"].Records; len(r) != 2 || r[0].Title != "Logi Mouse" || r[0].Values["driver"] != "usbhid" || r[1].Title != "1234:5678" {
 		t.Fatal(r)
 	}
-	if _, ok := got["sound"]; ok || len(got["pci"].Records) != 2 {
+	if r := got["pci"].Records; len(r) != 2 || r[1].Values["kind"] != "Wi-Fi" || r[1].Title != "Intel Wi-Fi 6 AX201" {
+		t.Fatal(r)
+	}
+	if _, ok := got["sound"]; ok {
 		t.Fatal(got)
 	}
 }

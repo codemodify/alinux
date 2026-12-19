@@ -1,7 +1,7 @@
 package engine
 
 import (
-	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,147 +17,41 @@ import (
 // them again, so that a new device gets its driver with the next update. The
 // installer image carries all of them.
 //
-// A layer names what a kind of device needs in a file in hardwareRules:
-//
-//	cpu GenuineIntel intel-ucode
-//	pci 0300 8086 vulkan-intel intel-media-driver
-//
-// cpu matches the processor's vendor_id; pci a device's class (its first digits)
-// and vendor. The firmware that loaded drivers ask for needs no rule: the package
-// that holds it is found.
+// system-config knows the machine: `system-config drivers` names the packages its
+// rules give it and the firmware its loaded drivers ask for. Here, the packages that
+// hold that firmware are found.
 const (
-	hardwareRules = "/usr/share/system-update/hardware.d"
 	// hardwareList is what the machine was last found to need. Updates read it.
 	hardwareList = "/etc/system-update.d/hardware.txt"
 	firmwareDir  = "/usr/lib/firmware"
 )
 
-// machine is what is known of the hardware.
-type machine struct {
-	CPU     string   // vendor_id
-	PCI     []pciID  // every PCI device
-	Modules []string // loaded kernel modules
+// found is what system-config drivers says.
+type found struct {
+	Packages []string `json:"packages"`
+	Firmware []string `json:"firmware"`
 }
 
-type pciID struct{ Class, Vendor string } // lowercase hexadecimal, no 0x
-
-type hardwareRule struct {
-	Kind, Class, Vendor string
-	Packages            []string
-}
-
-func readHardwareRules(dir string) ([]hardwareRule, error) {
-	files, err := filepath.Glob(filepath.Join(dir, "*.rules"))
+// askDrivers asks system-config about the running machine.
+func askDrivers() (found, error) {
+	var f found
+	out, err := exec.Command("system-config", "--json", "drivers").Output()
 	if err != nil {
-		return nil, err
-	}
-	slices.Sort(files)
-	var rules []hardwareRule
-	for _, file := range files {
-		b, err := os.ReadFile(file)
-		if err != nil {
-			return nil, err
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
 		}
-		for n, line := range strings.Split(string(b), "\n") {
-			f := strings.Fields(strings.SplitN(line, "#", 2)[0])
-			if len(f) == 0 {
-				continue
-			}
-			var r hardwareRule
-			switch {
-			case f[0] == "cpu" && len(f) >= 3:
-				r = hardwareRule{Kind: "cpu", Vendor: f[1], Packages: f[2:]}
-			case f[0] == "pci" && len(f) >= 4:
-				r = hardwareRule{Kind: "pci", Class: strings.ToLower(f[1]), Vendor: strings.ToLower(f[2]), Packages: f[3:]}
-			default:
-				return nil, fmt.Errorf("%s:%d: not a rule: %q", file, n+1, line)
-			}
-			for _, p := range r.Packages {
-				if !validPackage.MatchString(p) {
-					return nil, fmt.Errorf("%s:%d: %q is not a package name", file, n+1, p)
-				}
-			}
-			rules = append(rules, r)
+		return f, fmt.Errorf("system-config drivers: %w", err)
+	}
+	if err = json.Unmarshal(out, &f); err != nil {
+		return f, fmt.Errorf("system-config drivers: %w", err)
+	}
+	for _, p := range f.Packages {
+		if !validPackage.MatchString(p) {
+			return f, fmt.Errorf("system-config drivers: %q is not a package name", p)
 		}
 	}
-	return rules, nil
-}
-
-// matching names the packages that rules give this machine.
-func (m machine) matching(rules []hardwareRule) []string {
-	var pkgs []string
-	for _, r := range rules {
-		hit := false
-		switch r.Kind {
-		case "cpu":
-			hit = r.Vendor == m.CPU
-		case "pci":
-			hit = slices.ContainsFunc(m.PCI, func(d pciID) bool {
-				return strings.HasPrefix(d.Class, r.Class) && d.Vendor == r.Vendor
-			})
-		}
-		if hit {
-			pkgs = append(pkgs, r.Packages...)
-		}
-	}
-	return pkgs
-}
-
-// readMachine reads the running machine's hardware.
-func readMachine() (machine, error) {
-	var m machine
-	f, err := os.Open("/proc/cpuinfo")
-	if err != nil {
-		return m, err
-	}
-	s := bufio.NewScanner(f)
-	for s.Scan() {
-		if k, v, ok := strings.Cut(s.Text(), ":"); ok && strings.TrimSpace(k) == "vendor_id" {
-			m.CPU = strings.TrimSpace(v)
-			break
-		}
-	}
-	f.Close()
-	devices, _ := filepath.Glob("/sys/bus/pci/devices/*")
-	for _, d := range devices {
-		class, err1 := os.ReadFile(filepath.Join(d, "class"))
-		vendor, err2 := os.ReadFile(filepath.Join(d, "vendor"))
-		if err1 == nil && err2 == nil {
-			m.PCI = append(m.PCI, pciID{hexID(class), hexID(vendor)})
-		}
-	}
-	b, err := os.ReadFile("/proc/modules")
-	if err != nil {
-		return m, err
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if f := strings.Fields(line); len(f) > 0 {
-			m.Modules = append(m.Modules, f[0])
-		}
-	}
-	return m, nil
-}
-
-func hexID(b []byte) string {
-	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(string(b)), "0x"))
-}
-
-// wantedFirmware names the firmware files the loaded modules may ask for.
-func wantedFirmware(modules []string) []string {
-	var names []string
-	for _, module := range modules {
-		out, err := output("modinfo", "-F", "firmware", module)
-		if err != nil {
-			continue // built in, or gone: nothing to load
-		}
-		for _, name := range strings.Fields(out) {
-			if !strings.Contains(name, "..") && !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	slices.Sort(names)
-	return names
+	return f, nil
 }
 
 // owners finds the packages that hold firmware files: those it found, and the names
@@ -234,13 +128,14 @@ func repositoryOwners(conf, db string) owners {
 
 // hardwarePackages names what this machine needs, in a stable order. Each owners
 // is asked about the firmware the ones before it found no package for.
-func hardwarePackages(m machine, rules []hardwareRule, firmware []string, find ...owners) ([]string, error) {
-	pkgs := m.matching(rules)
+func hardwarePackages(f found, find ...owners) ([]string, error) {
+	pkgs := append([]string(nil), f.Packages...)
+	firmware := f.Firmware
 	var errs []error
 	for _, owner := range find {
-		found, unknown, err := owner(firmware)
+		got, unknown, err := owner(firmware)
 		errs = append(errs, err)
-		pkgs = append(pkgs, found...)
+		pkgs = append(pkgs, got...)
 		firmware = unknown
 	}
 	slices.Sort(pkgs)
@@ -249,15 +144,11 @@ func hardwarePackages(m machine, rules []hardwareRule, firmware []string, find .
 
 // detectHardware finds what the running machine needs.
 func detectHardware(find ...owners) ([]string, error) {
-	m, err := readMachine()
+	f, err := askDrivers()
 	if err != nil {
 		return nil, err
 	}
-	rules, err := readHardwareRules(hardwareRules)
-	if err != nil {
-		return nil, err
-	}
-	return hardwarePackages(m, rules, wantedFirmware(m.Modules), find...)
+	return hardwarePackages(f, find...)
 }
 
 // readHardwareList reads what the machine was last found to need.

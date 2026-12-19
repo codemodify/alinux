@@ -2,9 +2,12 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 
+	"github.com/codemodify/alinux/system-config/devices"
 	"github.com/codemodify/alinux/system-config/open"
 	"goframework.io/cliflags"
 )
@@ -37,6 +40,11 @@ type doFlags struct {
 type undoFlags struct {
 	ID string `argName:"number" flagDescription:"The change, from 'history'; the newest when left out"`
 }
+type driversFlags struct {
+	Rules string `flagName:"rules" flagDescription:"The folder of rules" flagDefault:"/usr/share/system-config/hardware.d"`
+	All   bool   `flagName:"all" flagDescription:"What any machine may need, as an installer image carries it"`
+}
+
 type fileFlags struct {
 	File string `argName:"file" flagRequired:"true" flagDescription:"The saved setup"`
 }
@@ -75,6 +83,11 @@ func commands() (*cliflags.Command, error) {
 			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.export(i.Flags.(*fileFlags).File) })},
 		&cliflags.Command{Name: "import", Description: "Bring this machine to a saved setup", Flags: &fileFlags{},
 			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.load(i.Flags.(*fileFlags).File) })},
+		&cliflags.Command{Name: "drivers", Description: "Name the packages of drivers this machine needs, and the firmware its drivers ask for", Flags: &driversFlags{},
+			Handler: func(i *cliflags.Invocation) error {
+				f := i.Flags.(*driversFlags)
+				return drivers(os.Stdout, devices.Root(""), f.Rules, f.All, i.Globals.(*globalFlags).JSON)
+			}},
 	)
 	return root, err
 }
@@ -89,6 +102,37 @@ func with(run func(*cli, *cliflags.Invocation) error) func(*cliflags.Invocation)
 		c.service = service
 		return run(c, i)
 	}
+}
+
+// drivers needs no service: the installer and system-update ask it.
+func drivers(out io.Writer, root devices.Root, rules string, all, asJSON bool) error {
+	list, err := devices.ReadRules(rules)
+	if err != nil {
+		return err
+	}
+	var found struct {
+		Packages []string `json:"packages"`
+		Firmware []string `json:"firmware"`
+	}
+	if all {
+		found.Packages = devices.AllPackages(list)
+	} else {
+		m, err := root.Read()
+		if err != nil {
+			return err
+		}
+		found.Packages, found.Firmware = m.Packages(list), m.Firmware()
+	}
+	if asJSON {
+		return json.NewEncoder(out).Encode(found)
+	}
+	for _, p := range found.Packages {
+		fmt.Fprintln(out, p)
+	}
+	for _, f := range found.Firmware {
+		fmt.Fprintln(out, "firmware", f)
+	}
+	return nil
 }
 
 func main() {

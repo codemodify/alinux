@@ -173,6 +173,8 @@ type Change struct {
 	Before Values
 	// Output takes the progress of long actions.
 	Output io.Writer
+	// User is who asked, by account name.
+	User string
 }
 
 func (c Change) Changed(field string) bool { return c.Values[field] != c.Before[field] }

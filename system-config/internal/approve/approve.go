@@ -19,7 +19,7 @@ import (
 )
 
 // What is the change asked for.
-type What struct{ Op, Area, Action string }
+type What struct{ Op, Area, Section, Action string }
 
 // Ask puts a question to the person and gives the answer; ok is false when they give up.
 type Ask func(question string) (answer []byte, ok bool)
@@ -56,7 +56,7 @@ func (a *Approver) Approve(who Caller, w What, ask Ask) error {
 	if who.UID == 0 {
 		return nil
 	}
-	if power(w) && a.Active(who.UID) {
+	if (power(w) || removable(w) || brightness(w)) && a.Active(who.UID) {
 		return nil
 	}
 	began, err := a.Start(who.PID)
@@ -125,6 +125,16 @@ func (a *Approver) Approve(who Caller, w What, ask Ask) error {
 	return Denied
 }
 
+// brightness is the screen's brightness.
+func brightness(w What) bool {
+	return w.Op == "apply" && w.Area == "power" && w.Section == "screen"
+}
+
+// removable is opening a removable drive, or making it safe to pull out.
+func removable(w What) bool {
+	return w.Op == "apply" && w.Area == "disks" && (w.Action == "open" || w.Action == "close")
+}
+
 // power is making the machine sleep, hibernate, restart or turn off.
 func power(w What) bool {
 	return w.Op == "apply" && w.Area == "power" && slices.Contains([]string{"sleep", "hibernate", "restart", "off"}, w.Action)
@@ -165,9 +175,30 @@ func name(uid int) (string, error) {
 
 // active is whether the user has a session in front, at the machine's screen and
 // keyboard, as logind sees it.
-func active(uid int) bool {
-	out, err := exec.Command("loginctl", "show-user", strconv.Itoa(uid), "--property=State", "--value").Output()
-	return err == nil && strings.TrimSpace(string(out)) == "active"
+func active(uid int) bool { return activeWith(loginctl, uid) }
+
+func loginctl(args ...string) string {
+	out, _ := exec.Command("loginctl", args...).Output()
+	return string(out)
+}
+
+// activeWith decides with what loginctl says. A user's own state is no answer:
+// logind calls a session without a seat (SSH, runuser) active. It takes a session on
+// a seat, in front, not remote, of a person or of the login screen.
+func activeWith(loginctl func(args ...string) string, uid int) bool {
+	ids := strings.Fields(loginctl("show-user", strconv.Itoa(uid), "--property=Sessions", "--value"))
+	for _, id := range ids {
+		p := map[string]string{}
+		for _, line := range strings.Split(loginctl("show-session", id, "--property=Seat", "--property=Active", "--property=Remote", "--property=Class"), "\n") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(line), "="); ok {
+				p[k] = v
+			}
+		}
+		if p["Seat"] != "" && p["Active"] == "yes" && p["Remote"] == "no" && (p["Class"] == "user" || p["Class"] == "greeter") {
+			return true
+		}
+	}
+	return false
 }
 
 // start is when a process began, field 22 of its stat; the name in parentheses may

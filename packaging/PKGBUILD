@@ -29,7 +29,7 @@ package_alinux() {
 
 package_system-update() {
   pkgdesc="Installs, updates and restores alinux systems"
-  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive logrotate mkinitcpio pacman parted rsync sbctl systemd util-linux)
+  depends=(bubblewrap cryptsetup dosfstools e2fsprogs gptfdisk kbd libarchive logrotate mkinitcpio pacman parted rsync system-config systemd util-linux)
   local from="$ALINUX_SOURCE"
   install -Dm755 "$srcdir/system-update" "$pkgdir/usr/bin/system-update"
   install -Dm755 "$from/installer/system-install" "$pkgdir/usr/bin/system-install"
@@ -37,7 +37,6 @@ package_system-update() {
   install -Dm755 "$from/updater/initcpio/install/system-state" "$pkgdir/usr/lib/initcpio/install/system-state"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
   install -Dm644 "$from/updater/systemd/60-system-update-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-system-update-watchdog.conf"
-  install -Dm644 /dev/stdin "$pkgdir/usr/lib/sysusers.d/system-update.conf" <<<'u system-verify - "system-update verifier" / /usr/bin/nologin'
   # Room for hibernation, where the person has allowed it.
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../system-update-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/system-update-swap.service"
@@ -49,7 +48,6 @@ package_system-update() {
   # File managers do not offer the system's own partitions as drives.
   install -Dm644 /dev/stdin "$pkgdir/usr/lib/udev/rules.d/61-system-disks.rules" <<<$'SUBSYSTEM=="block", ENV{ID_PART_ENTRY_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"\nSUBSYSTEM=="block", ENV{DM_NAME}=="system-*", ENV{UDISKS_IGNORE}="1"'
   install -dm755 "$pkgdir/usr/lib/system-update/health.d"
-  install -Dm644 -t "$pkgdir/usr/share/system-update/hardware.d" "$from"/updater/hardware.d/*.rules
   # alinux's layout keeps the previous kernel around pacman's change of it.
   install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" "$from"/updater/libalpm/*.hook
   # Only the VM test sets this, to prove that a failing check stops an update.
@@ -68,13 +66,15 @@ package_system-keyring() {
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
-  depends=(iproute2 nftables pam pciutils systemd util-linux)
-  optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'udisks2: USB drives' 'cups: printers' 'glibc-locales: all languages')
+  depends=(hwdata iproute2 kmod nftables pam systemd util-linux)
+  optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'cups: printers' 'glibc-locales: all languages')
   local from="$ALINUX_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"
+  install -Dm644 -t "$pkgdir/usr/share/system-config/hardware.d" "$from"/hardware.d/*.rules
+  install -Dm644 "$from/systemd/system-config-authority.conf" "$pkgdir/usr/share/dbus-1/system.d/system-config-authority.conf"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"
   install -Dm644 "$from/pam/system-config" "$pkgdir/usr/lib/pam.d/system-config"

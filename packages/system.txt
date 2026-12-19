@@ -2,7 +2,7 @@
 # the "alinux" package. Nothing here may need a desktop.
 
 # Kernel and boot. Firmware and microcode are the machine's own: system-update
-# finds them (updater/hardware.d), and the installer image carries them all.
+# and system-config find them (system-config/hardware.d), and the installer image carries them all.
 base
 linux
 mkinitcpio

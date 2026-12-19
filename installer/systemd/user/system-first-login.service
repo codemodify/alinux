@@ -1,6 +1,8 @@
 [Unit]
 Description=Finish the installation for this person: scripts that run once
 ConditionDirectoryNotEmpty=/usr/lib/system-installer/first-login.d
+# People only: not the login screen's account or another system account.
+ConditionUser=!@system
 
 [Service]
 # Not oneshot: the login does not wait for scripts that may take minutes.

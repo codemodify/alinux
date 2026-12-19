@@ -15,7 +15,7 @@ import (
 // in place by pacman. The kernel that ran before an update is kept, with its modules,
 // so that a machine the new one does not start on can start the old one once
 // ("system-update back"). blinux and the systems made on it have two system copies,
-// each checked in QEMU before it is used; the rest of this package is about those.
+// each checked in a container before it is used; the rest of this package is about those.
 //
 // The start-up partition holds systemd-boot and one start-up image (UKI) per kernel,
 // which systemd-boot finds without entries: the current one and the previous one.

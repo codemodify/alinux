@@ -154,7 +154,7 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 	if !found && (request.Key != "" || request.Action == "") {
 		return nil, nil, settings.Errorf("", "%s has no %q", section.Title, request.Key)
 	}
-	change := settings.Change{Request: request, Before: current.Values, Output: output}
+	change := settings.Change{Request: request, Before: current.Values, Output: output, User: user}
 	entry := Entry{User: user}
 	if request.Action == "" {
 		given := maps.Clone(request.Values)

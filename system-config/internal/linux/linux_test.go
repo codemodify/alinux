@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,6 +53,9 @@ func apply(t *testing.T, p Part, r Request) error {
 	}
 	record, _ := s.Record(r.Key)
 	c := Change{Request: r, Before: record.Values, Output: io.Discard}
+	if me, err := user.Current(); err == nil {
+		c.User = me.Username
+	}
 	if c.Values == nil {
 		c.Values = Values{}
 	}
@@ -378,8 +382,36 @@ func TestDisks(t *testing.T) {
 	if len(fixed.Actions) != 0 || fixed.Values["place"] != "/" || stick.Title != "PHOTOS (/dev/sdb1)" {
 		t.Fatal(fixed, stick)
 	}
-	if err = apply(t, p, Request{Section: "volumes", Key: "/dev/sdb1", Action: "open"}); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "udisksctl mount") {
-		t.Fatal(err, *calls)
+	if stick.Actions[0].ID != "open" || stick.Values["label"] != "PHOTOS" {
+		t.Fatal(stick)
+	}
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	if err = apply(t, p, Request{Section: "volumes", Key: "/dev/sdb1", Action: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	want := "mount -t vfat -o nosuid,nodev,relatime,uid=" + me.Uid + ",gid=" + me.Gid + ",dmask=0077,fmask=0177,utf8,shortname=mixed,flush -- /dev/sdb1 /run/media/" + me.Username + "/PHOTOS"
+	if last := (*calls)[len(*calls)-1]; last != want {
+		t.Fatal(last)
+	}
+	if info, err := os.Stat(h.path("/run/media/" + me.Username + "/PHOTOS")); err != nil || !info.IsDir() {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(h.path("/run/media")); err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatal(info.Mode(), err)
+	}
+}
+
+func TestVolumeFolderNames(t *testing.T) {
+	for label, want := range map[string]string{"PHOTOS": "PHOTOS", " a/b ": "a_b", "..": "sdb1", "": "sdb1", "x\nq": "x_q"} {
+		if got := folderName(label, "/dev/sdb1"); got != want {
+			t.Errorf("%q: %q", label, got)
+		}
+	}
+	if _, kind := mountOptions("crypto_LUKS", "1", "1"); kind != "" {
+		t.Fatal(kind)
 	}
 }
 
@@ -407,6 +439,11 @@ func TestPower(t *testing.T) {
 	}
 	if err := apply(t, p, Request{Section: "screen", Values: Values{"brightness": "20"}}); err != nil || h.read("sys/class/backlight/x/brightness") != "200\n" && h.read("sys/class/backlight/x/brightness") != "200" {
 		t.Fatal(err, h.read("sys/class/backlight/x/brightness"))
+	}
+	for _, c := range []struct{ action, want string }{{"brighter", "250"}, {"darker", "200"}} {
+		if err := apply(t, p, Request{Section: "screen", Action: c.action}); err != nil || strings.TrimSpace(h.read("sys/class/backlight/x/brightness")) != c.want {
+			t.Fatal(c.action, err, h.read("sys/class/backlight/x/brightness"))
+		}
 	}
 	if err := apply(t, p, Request{Section: "power", Values: Values{"lid": "ignore"}}); err != nil || !slices.Contains(*calls, "systemctl reload systemd-logind.service") {
 		t.Fatal(err, *calls)

@@ -46,7 +46,7 @@ func buildBoot(root, esp, keys string, d *Deployment) error {
 	}
 	names := []string{ukiName}
 	if withSecureBoot(keys) {
-		if err = sbctl(keys, "--quiet", "sign", filepath.Join(inside, ukiName)); err != nil {
+		if err = signEFI(keys, filepath.Join(inside, ukiName)); err != nil {
 			return err
 		}
 		// Says that the image is signed; it is not itself part of starting.
@@ -207,10 +207,18 @@ func healthChecks(s Store) (Deployment, error) {
 	if err != nil {
 		return d, err
 	}
-	if k != d.Kernel {
+	// In the container that checks a new system, the kernel is this machine's: the new
+	// one is tried by the boot counter, and so are the terminals on the screen.
+	checking := verifyNonce() != ""
+	if k != d.Kernel && !checking {
 		return d, fmt.Errorf("running kernel %s differs from tested kernel %s", k, d.Kernel)
 	}
-	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "getty@tty1.service", "getty@tty2.service"} {
+	units := []string{"systemd-networkd.service", "systemd-resolved.service"}
+	if !checking {
+		// Wi-Fi needs the machine's own radios: a container has none.
+		units = append(units, "iwd.service", "getty@tty1.service", "getty@tty2.service")
+	}
+	for _, unit := range units {
 		if _, err = output("systemctl", "is-active", "--quiet", unit); err != nil {
 			return d, fmt.Errorf("required service %s is unhealthy", unit)
 		}
@@ -271,14 +279,14 @@ func healthChecks(s Store) (Deployment, error) {
 			return d, fmt.Errorf("account %s cannot write its home", fields[0])
 		}
 	}
-	if err = extraHealthChecks(healthDirectory, 0, cmdline()["system.verify"] != "", healthCheckTimeout); err != nil {
+	if err = extraHealthChecks(healthDirectory, 0, verifyNonce() != "", healthCheckTimeout); err != nil {
 		return d, err
 	}
 	return d, nil
 }
 
 func health() error {
-	if cmdline()["system.verify"] != "" {
+	if verifyNonce() != "" {
 		return nil
 	}
 	s := Store{Metadata}
@@ -323,7 +331,7 @@ func health() error {
 		return markBootHealthy(d.ID)
 	}
 	if !d.startable() {
-		return errors.New("trial deployment lacks local QEMU verification")
+		return errors.New("trial deployment was not checked before its restart")
 	}
 	o, err := observeBoot()
 	if err != nil {
@@ -403,7 +411,7 @@ func rebootFallback(id string, cause error) error {
 func watchdog() error {
 	c := cmdline()
 	current := c["system.deployment"]
-	if c["system.verify"] != "" || current == "" {
+	if verifyNonce() != "" || current == "" {
 		return nil
 	}
 	if b, err := os.ReadFile("/run/system-update/healthy"); err == nil && strings.TrimSpace(string(b)) == current {
@@ -457,14 +465,14 @@ func trialFallback(entry, current string) (string, error) {
 }
 
 func guestVerify() error {
-	if cmdline()["system.verify"] == "" {
-		return errors.New("guest verification is available only in the isolated verifier VM")
+	if verifyNonce() == "" {
+		return errors.New("this check runs only in the container that checks a new system")
 	}
 	s := Store{Metadata}
 	d, err := healthChecks(s)
 	if err != nil {
 		return err
 	}
-	fmt.Printf("SYSTEM_VERIFIED %s %s\n", d.ID, cmdline()["system.verify"])
+	fmt.Printf("SYSTEM_VERIFIED %s %s\n", d.ID, verifyNonce())
 	return nil
 }

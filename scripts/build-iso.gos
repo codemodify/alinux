@@ -365,16 +365,16 @@ Include = `+mirrorlist+`
 	}
 
 	// Drivers: the image carries every one any machine may need, and the installer gives
-	// a machine its own (system-update's hardware.go). Rules come with the packages: the
-	// image's system-update has alinux's, and a layer's or spinoff's are added here.
+	// a machine its own (system-config drivers). Rules come with the packages: the
+	// image's system-config has alinux's, and a layer's or spinoff's are added here.
 	rules := filepath.Join(plan, "hardware.d")
-	imageRules := filepath.Join(share, "hardware.d")
+	imageRules := filepath.Join(profile, "airootfs/usr/share/system-config/hardware.d")
 	for _, dir := range []string{rules, imageRules} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	own, _ := filepath.Glob(filepath.Join(root, "updater/hardware.d/*.rules"))
+	own, _ := filepath.Glob(filepath.Join(root, "system-config/hardware.d/*.rules"))
 	for _, file := range own {
 		if err := copyFile(file, filepath.Join(rules, filepath.Base(file)), 0o644); err != nil {
 			return err
@@ -382,17 +382,17 @@ Include = `+mirrorlist+`
 	}
 	repoFiles, _ := filepath.Glob(filepath.Join(repository, "*.pkg.tar.zst"))
 	for _, file := range repoFiles {
-		if regexp.MustCompile(`^system-update-[0-9]`).MatchString(filepath.Base(file)) {
+		if regexp.MustCompile(`^system-config-[0-9]`).MatchString(filepath.Base(file)) {
 			continue
 		}
 		listing, err := output("bsdtar", "-tf", file)
 		if err != nil {
 			return err
 		}
-		if !regexp.MustCompile(`(?m)^usr/share/system-update/hardware\.d/.*\.rules$`).Match(listing) {
+		if !regexp.MustCompile(`(?m)^usr/share/system-config/hardware\.d/.*\.rules$`).Match(listing) {
 			continue
 		}
-		if err := run("bsdtar", "-xf", file, "-C", filepath.Join(profile, "airootfs"), "usr/share/system-update/hardware.d/*.rules"); err != nil {
+		if err := run("bsdtar", "-xf", file, "-C", filepath.Join(profile, "airootfs"), "usr/share/system-config/hardware.d/*.rules"); err != nil {
 			return err
 		}
 		extracted, _ := filepath.Glob(filepath.Join(imageRules, "*.rules"))
@@ -454,7 +454,7 @@ func driverPackages(rules string) ([]string, error) {
 			line, _, _ := strings.Cut(lines.Text(), "#")
 			fields := strings.Fields(line)
 			switch {
-			case len(fields) > 2 && fields[0] == "cpu":
+			case len(fields) > 2 && (fields[0] == "cpu" || fields[0] == "usb"):
 				fields = fields[2:]
 			case len(fields) > 3 && fields[0] == "pci":
 				fields = fields[3:]

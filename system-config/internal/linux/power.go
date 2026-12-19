@@ -96,6 +96,7 @@ func (p power) Read(ctx context.Context) ([]Section, error) {
 		if most := p.number(light + "/max_brightness"); most > 0 {
 			percent := math.Round(p.number(light+"/brightness") * 100 / most)
 			out = append(out, Section{ID: "screen", Title: "Screen", Fields: []Field{{ID: "brightness", Title: "Brightness", Help: "Percent", Kind: Number, Min: 1, Max: 100}},
+				Actions: []Action{{ID: "brighter", Title: "Brighter"}, {ID: "darker", Title: "Darker"}},
 				Records: single(Values{"brightness": strconv.Itoa(int(max(percent, 1)))})})
 		}
 	}
@@ -103,6 +104,20 @@ func (p power) Read(ctx context.Context) ([]Section, error) {
 }
 
 func (p power) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Section == "screen" && (c.Action == "brighter" || c.Action == "darker") {
+		// The keys' steps: a twentieth of the range, never quite dark.
+		light := p.backlight()
+		most := p.number(light + "/max_brightness")
+		if light == "" || most <= 0 {
+			return nil, wrongRequest(c)
+		}
+		step := math.Max(1, math.Round(most/20))
+		if c.Action == "darker" {
+			step = -step
+		}
+		raw := math.Min(most, math.Max(1, p.number(light+"/brightness")+step))
+		return nil, os.WriteFile(p.h.path(light+"/brightness"), []byte(strconv.Itoa(int(raw))), 0o644)
+	}
 	if c.Action != "" {
 		command := map[string]string{"sleep": "suspend", "hibernate": "hibernate", "restart": "reboot", "off": "poweroff"}[c.Action]
 		_, err := p.h.Run(ctx, "", "systemctl", command)

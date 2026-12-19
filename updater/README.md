@@ -6,7 +6,7 @@ builds on the installed machine. It never upgrades the running root with pacman.
 
 Commands are `system-update`, `system-update back` and `system-update status`. The update builds one complete
 system slot. `--yes` accepts the displayed change plan
-for automation; it never bypasses compatibility, local QEMU or physical health.
+for automation; it never bypasses compatibility, the container check or physical health.
 Activation waits for a user-initiated reboot. Manual slot writes and promotion
 are retired. Legacy mutable installations are refused.
 
@@ -47,12 +47,13 @@ integration fixtures.
 
 ## Verification
 
-The verifier needs KVM; a machine without it skips this step with a notice and relies on
-the trial start. It creates a sparse UEFI fixture
-from an exact byte copy of the immutable candidate and isolated state copies. Copied production PARTUUIDs
-are never registered as host loop partitions. QEMU runs as the dedicated verifier
-account inside private namespaces, with only fixture images, virtual networking
-and `/dev/kvm`. Production data is never attached to the guest writable.
+The new copy is checked in a container before it is offered for the next restart:
+`systemd-nspawn --boot` starts it from the candidate partition, mounted read-only, with
+a private network and a disposable copy of the system state (accounts, `/etc` changes,
+`/var`). A one-shot unit inside runs `system-update internal-verify` and writes its
+result to a private folder; the update reads it and throws the copy away. The homes
+are never handed to the container writable. The kernel and the boot itself are then
+proven by the trial start, guarded by the boot counter and the watchdog.
 
 Checks include root/kernel/package identity, console administration, required
 services and any extra checks in `/usr/lib/system-update/health.d/`. Physical boot assessment confirms
@@ -61,7 +62,7 @@ interruption tests live next to the engine; systemd timer and watchdog assets
 support bounded trial assessment.
 
 If an Arch ABI changes underneath a bundled native component, linker checks
-or QEMU verification must reject the update. Neither check establishes support
+or the container check must reject the update. Neither check establishes support
 for untested physical hardware.
 
 The layers' own programs are signed packages from `/system-data/repository`, a local folder
@@ -69,5 +70,5 @@ until they have a download address. Never publish different contents under a ver
 that was already used: machines keep the old file and refuse the new one.
 
 Run `go test -race ./...` here.
-The root QEMU harness records integration evidence separately; passing unit tests
+The QEMU test harness in `tests/` records integration evidence separately; passing unit tests
 alone does not establish that an install/update/rollback sequence has passed.

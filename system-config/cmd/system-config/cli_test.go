@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/codemodify/alinux/system-config/devices"
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/rpc"
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -125,5 +126,26 @@ func TestExportAndImport(t *testing.T) {
 	b, _ := os.ReadFile(file)
 	if strings.Contains(string(b), "signal") {
 		t.Error("exported what can not be set", string(b))
+	}
+}
+
+func TestDrivers(t *testing.T) {
+	root, rules := t.TempDir(), t.TempDir()
+	for name, text := range map[string]string{"proc/cpuinfo": "vendor_id\t: AuthenticAMD\n", "proc/modules": "",
+		rules + "/10.rules": "cpu AuthenticAMD amd-ucode\ncpu GenuineIntel intel-ucode\n"} {
+		path := name
+		if !filepath.IsAbs(name) {
+			path = filepath.Join(root, name)
+		}
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(text), 0o644)
+	}
+	var out strings.Builder
+	if err := drivers(&out, devices.Root(root), rules, false, true); err != nil || out.String() != "{\"packages\":[\"amd-ucode\"],\"firmware\":null}\n" {
+		t.Fatalf("%v %q", err, out.String())
+	}
+	out.Reset()
+	if err := drivers(&out, devices.Root(root), rules, true, false); err != nil || out.String() != "amd-ucode\nintel-ucode\n" {
+		t.Fatalf("%v %q", err, out.String())
 	}
 }

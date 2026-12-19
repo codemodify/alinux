@@ -3,13 +3,12 @@ package linux
 import (
 	"cmp"
 	"context"
-	"os"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/codemodify/alinux/system-config/devices"
 	. "github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -28,30 +27,61 @@ func (h *Host) line(name string) string { return strings.TrimSpace(h.read(name))
 
 func (p hardware) Read(ctx context.Context) ([]Section, error) {
 	out := []Section{p.computer()}
-	devices, err := p.pci(ctx)
+	m, err := devices.Root(p.h.Root).Read()
 	if err != nil {
 		return nil, err
 	}
+	name := func(d devices.Device) string {
+		maker, product := d.Maker, d.Name
+		if product == "" {
+			product = d.Vendor + ":" + d.Product
+		}
+		if maker != "" && !strings.HasPrefix(strings.ToLower(product), strings.ToLower(maker)) {
+			return maker + " " + product
+		}
+		return product
+	}
+	driver := func(d devices.Device) string { return cmp.Or(strings.Join(d.Drivers, ", "), "none") }
 	for _, kind := range []struct{ id, title, classes string }{
 		{"graphics", "Graphics", "03"}, {"network", "Network cards", "02"}, {"sound", "Sound cards", "0401 0402 0403"}} {
 		list := Section{ID: kind.id, Title: kind.title, List: true, Fields: []Field{fact("driver", "Driver")}}
-		for _, d := range devices {
-			if slices.ContainsFunc(strings.Fields(kind.classes), func(c string) bool { return strings.HasPrefix(d.class, c) }) {
-				list.Records = append(list.Records, Record{Key: d.slot, Title: d.name, Values: Values{"driver": d.driver}})
+		for _, d := range m.Devices {
+			if d.Bus == "pci" && slices.ContainsFunc(strings.Fields(kind.classes), func(c string) bool { return strings.HasPrefix(d.Class, c) }) {
+				list.Records = append(list.Records, Record{Key: d.Slot, Title: name(d), Values: Values{"driver": driver(d)}})
 			}
 		}
 		if len(list.Records) > 0 {
 			out = append(out, list)
 		}
 	}
-	if usb := p.usb(); len(usb.Records) > 0 {
+	usb := Section{ID: "usb", Title: "USB", List: true, Fields: []Field{fact("driver", "Driver")}}
+	all := Section{ID: "pci", Title: "Everything built in", List: true, Fields: []Field{fact("kind", "Kind"), fact("driver", "Driver")}}
+	for _, d := range m.Devices {
+		switch {
+		case d.Bus == "usb" && !d.Hub():
+			usb.Records = append(usb.Records, Record{Key: d.Slot, Title: name(d), Values: Values{"driver": driver(d)}})
+		case d.Bus == "pci":
+			all.Records = append(all.Records, Record{Key: d.Slot, Title: name(d), Values: Values{"kind": pciKind(d.Class), "driver": driver(d)}})
+		}
+	}
+	if len(usb.Records) > 0 {
 		out = append(out, usb)
 	}
-	all := Section{ID: "pci", Title: "Everything built in", List: true, Fields: []Field{fact("kind", "Kind"), fact("driver", "Driver")}}
-	for _, d := range devices {
-		all.Records = append(all.Records, Record{Key: d.slot, Title: d.name, Values: Values{"kind": d.kind, "driver": d.driver}})
-	}
 	return append(out, all), nil
+}
+
+// pciKind names a PCI class in words.
+func pciKind(class string) string {
+	for _, k := range []struct{ prefix, name string }{
+		{"0106", "Disk controller"}, {"0108", "Disk controller"}, {"01", "Storage"}, {"0200", "Ethernet"}, {"0280", "Wi-Fi"}, {"02", "Network"},
+		{"03", "Graphics"}, {"0403", "Audio"}, {"04", "Multimedia"}, {"05", "Memory"}, {"0600", "Host bridge"}, {"0601", "ISA bridge"},
+		{"0604", "PCI bridge"}, {"06", "Bridge"}, {"07", "Communication"}, {"08", "System"}, {"0c03", "USB"}, {"0c05", "SMBus"},
+		{"0c", "Serial bus"}, {"0d", "Wireless"}, {"10", "Encryption"}, {"11", "Signal processing"}, {"12", "Accelerator"}} {
+		if strings.HasPrefix(class, k.prefix) {
+			return k.name
+		}
+	}
+	return "Other"
 }
 
 func (hardware) Apply(_ context.Context, c Change) (*Request, error) { return nil, wrongRequest(c) }
@@ -111,71 +141,3 @@ func (h *Host) memory() string {
 	return ""
 }
 
-type pciDevice struct{ slot, class, kind, name, driver string }
-
-func (p hardware) pci(ctx context.Context) ([]pciDevice, error) {
-	// Records with an empty line between them, "Key:\tvalue". Names come with their number.
-	text, err := p.h.Run(ctx, "", "lspci", "-D", "-vmm", "-k", "-nn")
-	if err != nil {
-		return nil, err
-	}
-	var out []pciDevice
-	for _, record := range strings.Split(text, "\n\n") {
-		v := map[string]string{}
-		for _, line := range strings.Split(record, "\n") {
-			if key, value, ok := strings.Cut(line, ":"); ok {
-				v[key] = strings.TrimSpace(value)
-			}
-		}
-		if v["Slot"] == "" {
-			continue
-		}
-		kind, class := numbered(v["Class"])
-		vendor, _ := numbered(v["Vendor"])
-		name, _ := numbered(v["Device"])
-		out = append(out, pciDevice{slot: v["Slot"], class: class, kind: kind, name: strings.TrimSpace(shortMaker(vendor) + " " + name), driver: cmp.Or(v["Driver"], "none")})
-	}
-	return out, nil
-}
-
-// numbered splits "Audio device [0403]".
-func numbered(s string) (string, string) {
-	i := strings.LastIndex(s, " [")
-	if i < 0 || !strings.HasSuffix(s, "]") {
-		return s, ""
-	}
-	return s[:i], s[i+2 : len(s)-1]
-}
-
-func shortMaker(s string) string {
-	for _, end := range []string{" Corporation", ", Inc.", " Co., Ltd.", " Inc."} {
-		s = strings.TrimSuffix(s, end)
-	}
-	return s
-}
-
-func (p hardware) usb() Section {
-	s := Section{ID: "usb", Title: "USB", List: true, Fields: []Field{fact("driver", "Driver")}}
-	all, _ := os.ReadDir(p.h.path("sys/bus/usb/devices"))
-	for _, e := range all {
-		at := "sys/bus/usb/devices/" + e.Name() + "/"
-		vendor, class := p.h.line(at+"idVendor"), p.h.line(at+"bDeviceClass")
-		if vendor == "" || class == "09" { // a part of a device, or a hub
-			continue
-		}
-		maker, name := shortMaker(p.h.line(at+"manufacturer")), p.h.line(at+"product")
-		if !strings.HasPrefix(strings.ToLower(name), strings.ToLower(maker)) {
-			name = strings.TrimSpace(maker + " " + name)
-		}
-		name = cmp.Or(name, vendor+":"+p.h.line(at+"idProduct"))
-		var drivers []string
-		parts, _ := filepath.Glob(p.h.path(at + e.Name() + ":*/driver"))
-		for _, part := range parts {
-			if to, err := os.Readlink(part); err == nil && !slices.Contains(drivers, filepath.Base(to)) {
-				drivers = append(drivers, filepath.Base(to))
-			}
-		}
-		s.Records = append(s.Records, Record{Key: e.Name(), Title: name, Values: Values{"driver": cmp.Or(strings.Join(drivers, ", "), "none")}})
-	}
-	return s
-}

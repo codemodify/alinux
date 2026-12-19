@@ -64,7 +64,7 @@ func cmdline() map[string]string {
 
 func Main(args []string) error {
 	if len(args) > 0 && (args[0] == "--help" || args[0] == "help" || args[0] == "-h") {
-		fmt.Println("Usage: system-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a virtual\n                machine and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n  secure-boot   Show Secure Boot, or give the firmware this machine's keys\n\nThe running system and sandboxed apps are never modified.")
+		fmt.Println("Usage: system-update [status [--json]|back] [--yes]\n\n  (no command)  Build a new system from the latest packages, check it in a container\n                and use it from the next restart\n  back          Return to the system used before the last update\n  status        Show the systems on this machine\n  disk          Show or change encryption and hibernation, see disk --help\n  secure-boot   Show Secure Boot, or give the firmware this machine's keys\n\nThe running system and sandboxed apps are never modified.")
 		return nil
 	}
 	if len(args) > 0 && strings.HasPrefix(args[0], "internal-") {
@@ -245,7 +245,7 @@ func statusJSON(s Store, st State) error {
 	if op := st.Operation; op != nil {
 		out.Phase, out.Error = op.Phase, op.Error
 		switch op.Phase {
-		case "preparing", "writing inactive core", "verifying in local QEMU":
+		case "preparing", "writing inactive core", "checking in a container":
 			out.Working = true
 		}
 	}
@@ -254,6 +254,16 @@ func statusJSON(s Store, st State) error {
 
 func running(s Store) (Deployment, error) {
 	id := cmdline()["system.deployment"]
+	// The container that checks a new system runs on this machine's kernel, whose
+	// command line names this system: the check names the new one.
+	checking := verifyNonce() != ""
+	if checking {
+		b, err := os.ReadFile(verifyDeploymentFile)
+		if err != nil {
+			return Deployment{}, err
+		}
+		id = strings.TrimSpace(string(b))
+	}
 	if id == "" {
 		return Deployment{}, errors.New("not booted from a generation installation; legacy mutation is unsupported")
 	}
@@ -265,12 +275,15 @@ func running(s Store) (Deployment, error) {
 	if err != nil || strings.TrimSpace(string(b)) != d.Core {
 		return d, errors.New("running immutable core identity does not match deployment")
 	}
-	actual, err := output("findmnt", "-n", "-o", "PARTUUID", "/")
-	if err != nil {
-		return d, err
-	}
-	if !strings.EqualFold(actual, d.PartUUID) {
-		return d, errors.New("running root partition differs from deployment")
+	// The check mounted the partition it hashed; the container has no name for it.
+	if !checking {
+		actual, err := output("findmnt", "-n", "-o", "PARTUUID", "/")
+		if err != nil {
+			return d, err
+		}
+		if !strings.EqualFold(actual, d.PartUUID) {
+			return d, errors.New("running root partition differs from deployment")
+		}
 	}
 	opts, err := output("findmnt", "-n", "-o", "OPTIONS", "/")
 	if err != nil {
@@ -340,7 +353,7 @@ func update(s Store, st State, intent string) (result error) {
 	// before artifact cleanup so it cannot remain protected as a live transaction.
 	if st.Operation != nil {
 		switch st.Operation.Phase {
-		case "preparing", "writing inactive core", "verifying in local QEMU":
+		case "preparing", "writing inactive core", "checking in a container":
 			st.Operation.Phase = "failed"
 			st.Operation.Error = "Previous construction was interrupted before publication; boot selections retained."
 			if err = s.save(st); err != nil {
@@ -401,19 +414,13 @@ func update(s Store, st State, intent string) (result error) {
 	if err = prepareCore(s, &st, i, &d, selected, work, intent); err != nil {
 		return err
 	}
-	if err = cannotVerify(); err != nil {
-		fmt.Println("system-update: skipping the virtual machine check:", err)
-		fmt.Println("  The new system is still tried once at the next restart, and this one returns if it fails.")
-		d.VerificationSkipped = true
-	} else {
-		if err = phase(s, &st, "verifying in local QEMU"); err != nil {
-			return err
-		}
-		if err = verifyVM(s, i, &d, work); err != nil {
-			return err
-		}
-		d.Verified = true
+	if err = phase(s, &st, "checking in a container"); err != nil {
+		return err
 	}
+	if err = verifyContainer(s, i, &d, work); err != nil {
+		return err
+	}
+	d.Verified = true
 	if err = s.put(d); err != nil {
 		return err
 	}
@@ -448,22 +455,10 @@ func checkBootSelection(st State) error {
 }
 
 func checkTools() error {
-	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "bootctl", "bsdtar", "sbctl"} {
+	for _, n := range []string{"pacman", "bwrap", "unshare", "setpriv", "rsync", "mkfs.ext4", "mkfs.fat", "sgdisk", "bootctl", "bsdtar"} {
 		if _, err := exec.LookPath(n); err != nil {
 			return fmt.Errorf("required updater tool %s is missing", n)
 		}
 	}
 	return nil
-}
-
-// cannotVerify explains why this machine cannot start the new system in a VM.
-func cannotVerify() error {
-	if _, err := exec.LookPath("qemu-system-x86_64"); err != nil {
-		return errors.New("QEMU is not installed")
-	}
-	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-	if err != nil {
-		return errors.New("this machine has no hardware virtualization, or it is turned off in the firmware")
-	}
-	return f.Close()
 }

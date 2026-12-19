@@ -55,6 +55,19 @@ func TestApprove(t *testing.T) {
 	if err := a.Approve(Caller{UID: 1001, PID: 5}, What{Op: "apply", Area: "power", Action: "off"}, nil); err != nil {
 		t.Fatal("off:", err)
 	}
+	// So are the screen's brightness and a USB stick; not for someone elsewhere.
+	for _, w := range []What{{Op: "apply", Area: "power", Section: "screen", Action: "brighter"}, {Op: "apply", Area: "power", Section: "screen"},
+		{Op: "apply", Area: "disks", Section: "volumes", Action: "open"}} {
+		if err := a.Approve(Caller{UID: 1001, PID: 5}, w, nil); err != nil {
+			t.Fatal(w, err)
+		}
+		if err := a.Approve(Caller{UID: 1000, PID: 5}, w, func(string) ([]byte, bool) { return nil, false }); err == nil {
+			t.Fatal("not at the machine:", w)
+		}
+	}
+	if err := a.Approve(Caller{UID: 1001, PID: 5}, What{Op: "apply", Area: "power", Section: "power"}, func(string) ([]byte, bool) { return nil, false }); err == nil {
+		t.Fatal("the lid's setting is the administrator's")
+	}
 
 	// An administrator gives their own password, and is not asked again for a while.
 	ask, asked := answers("wrong", "right")
@@ -81,5 +94,27 @@ func TestApprove(t *testing.T) {
 	}
 	if len(*checked) != 3 || (*checked)[0] != "ann:a" || (*asked)[0] != "Password for ann" {
 		t.Fatalf("checked %q, asked %q", *checked, *asked)
+	}
+}
+
+func TestActiveAtTheScreen(t *testing.T) {
+	sessions := map[string]string{
+		"7":  "Seat=seat0\nActive=yes\nRemote=no\nClass=user\n",
+		"8":  "Seat=\nActive=yes\nRemote=no\nClass=user\n",     // runuser: no seat
+		"9":  "Seat=seat0\nActive=no\nRemote=no\nClass=user\n", // another console is in front
+		"10": "Seat=\nActive=yes\nRemote=yes\nClass=user\n",    // SSH
+		"11": "Seat=seat0\nActive=yes\nRemote=no\nClass=manager\n",
+	}
+	users := map[string]string{"1000": "7 8\n", "1001": "8\n", "1002": "9 10 11\n", "1003": ""}
+	loginctl := func(args ...string) string {
+		if args[0] == "show-user" {
+			return users[args[1]]
+		}
+		return sessions[args[1]]
+	}
+	for uid, want := range map[int]bool{1000: true, 1001: false, 1002: false, 1003: false, 1004: false} {
+		if got := activeWith(loginctl, uid); got != want {
+			t.Errorf("%d: %v", uid, got)
+		}
 	}
 }

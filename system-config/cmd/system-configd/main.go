@@ -13,13 +13,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"syscall"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/internal/approve"
+	"github.com/codemodify/alinux/system-config/internal/authority"
 	"github.com/codemodify/alinux/system-config/internal/linux"
 	"github.com/codemodify/alinux/system-config/open"
 	"github.com/codemodify/alinux/system-config/rpc"
 	"goframework.io/networking-connections/peer"
+	dbus "goframework.io/system-dbus"
 )
 
 const stateDir = "/var/lib/system-config"
@@ -51,6 +54,8 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	go linux.WatchBattery(ctx, host)
+	go answerForPolkit(ctx)
 	// Anyone may ask; what they may change is decided for each request.
 	return serve(ctx, rpc.Socket, 0o666, e, authorize)
 }
@@ -106,10 +111,33 @@ func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine,
 
 var approver = approve.New()
 
+// answerForPolkit answers the system services that ask polkit, with system-config's
+// rule (internal/authority). The bus may come later than this service.
+func answerForPolkit(ctx context.Context) {
+	for ctx.Err() == nil {
+		conn, err := dbus.ConnectSystemBus(ctx)
+		if err == nil {
+			err = authority.Serve(ctx, conn, approver.Active)
+			conn.Close()
+		}
+		if errors.Is(err, authority.ErrTaken) {
+			fmt.Fprintln(os.Stderr, "system-configd: polkit is installed and answers for itself")
+			return
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "system-configd: answering for polkit:", err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
 func authorize(ctx context.Context, who peer.Peer, w rpc.Intent, ask func(string) ([]byte, bool)) error {
 	uid, err := strconv.Atoi(who.UID)
 	if err != nil {
 		return errors.New("unknown caller")
 	}
-	return approver.Approve(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Action: w.Action}, ask)
+	return approver.Approve(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action}, ask)
 }

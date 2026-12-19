@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/codemodify/alinux/updater/internal/secureboot"
 )
 
 // Secure Boot with keys of the machine's own. The installer makes them on the data
@@ -36,47 +38,33 @@ const secureBootUsage = `Usage: system-update secure-boot [status [--json]|enrol
            starts only what they signed. The firmware must be in setup mode:
            clear its Secure Boot keys in its own settings first.`
 
-// sbctl runs sbctl with the keys in dir, wherever the caller sees them: the
-// installer reaches the data part elsewhere than the running system does.
-func sbctl(dir string, args ...string) error {
-	work, err := os.MkdirTemp("", "system-sbctl-")
+// makeSecureBootKeys makes the keys in dir, unless they are there.
+func makeSecureBootKeys(dir string) error { return secureboot.MakeKeys(dir) }
+
+// withSecureBoot says whether new systems get a signed kernel image.
+func withSecureBoot(dir string) bool { return secureboot.Exists(dir) }
+
+// signEFI signs EFI programs in place with the database key in dir.
+func signEFI(dir string, paths ...string) error {
+	k, err := secureboot.Load(dir, secureboot.DB)
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(work)
-	config := ""
-	for _, line := range [][2]string{{"keydir", "keys"}, {"guid", "GUID"}, {"files_db", "files.json"}, {"bundles_db", "bundles.json"}} {
-		config += line[0] + ": " + filepath.Join(dir, line[1]) + "\n"
-	}
-	config += "landlock: false\n"
-	if err = durableWrite(filepath.Join(work, "sbctl.conf"), []byte(config), 0600); err != nil {
-		return err
-	}
-	return run("sbctl", append([]string{"--config", filepath.Join(work, "sbctl.conf")}, args...)...)
-}
-
-// makeSecureBootKeys makes the keys in dir, unless they are there.
-func makeSecureBootKeys(dir string) error {
-	if withSecureBoot(dir) {
-		return nil
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	return sbctl(dir, "--quiet", "create-keys")
-}
-
-// withSecureBoot says whether new systems get a signed kernel image.
-func withSecureBoot(dir string) bool { return exists(filepath.Join(dir, "keys/db/db.key")) }
-
-// signLoader signs the boot loader on the boot partition, in place.
-func signLoader(dir, esp string) error {
-	for _, name := range loaderFiles {
-		if err := sbctl(dir, "--quiet", "sign", filepath.Join(esp, name)); err != nil {
+	for _, path := range paths {
+		if err = secureboot.SignFile(k, path); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// signLoader signs the boot loader on the boot partition, in place.
+func signLoader(dir, esp string) error {
+	var paths []string
+	for _, name := range loaderFiles {
+		paths = append(paths, filepath.Join(esp, name))
+	}
+	return signEFI(dir, paths...)
 }
 
 // efiVariable reads a one-byte global UEFI variable: SecureBoot or SetupMode.
@@ -165,7 +153,7 @@ func enrollSecureBoot() error {
 	if !s.Signed {
 		return errors.New("this machine has keys now; the next update builds a signed system, then run this again")
 	}
-	return sbctl(secureBootKeys, "enroll-keys", "--microsoft")
+	return secureboot.Enroll(secureBootKeys)
 }
 
 // setupMode says whether the firmware takes new keys now.

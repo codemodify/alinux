@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,36 +8,6 @@ import (
 	"syscall"
 	"testing"
 )
-
-func TestSparseCoreCopyPreservesEveryByteAndPartitionPrefix(t *testing.T) {
-	payload := make([]byte, 3<<20)
-	payload[0], payload[len(payload)-1] = 42, 97
-	f, err := os.CreateTemp(t.TempDir(), "disk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	const offset = 4096
-	if err = f.Truncate(int64(offset + len(payload))); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.WriteAt([]byte("GPT prefix"), 0); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.Seek(offset, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err = copySparse(f, bytes.NewReader(payload)); err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(f.Name())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got[:10]) != "GPT prefix" || !bytes.Equal(got[offset:], payload) {
-		t.Fatal("sparse copy changed core bytes or partition prefix")
-	}
-}
 
 func TestStoragePreflightRefusesInsufficientBytesAndInodes(t *testing.T) {
 	dir := t.TempDir()
