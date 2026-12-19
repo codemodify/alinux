@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -12,7 +13,7 @@ import (
 )
 
 type devicesFlags struct {
-	Files string `flagName:"files" flagDescription:"The folder of device files" flagDefault:"/etc/system-config/devices"`
+	Files string `flagName:"files" flagDescription:"The machine's folder of device files; the person's own, ~/.config/system-config/devices, comes after it" flagDefault:"/etc/system-config/devices"`
 }
 
 // listed is one device as the devices command shows it.
@@ -23,11 +24,12 @@ type listed struct {
 }
 
 // listDevices shows every device with what a device file can match it by, and the
-// files that fit it. It needs no service: it reads what the kernel and udev know.
-func listDevices(out io.Writer, root devices.Root, filesDir string, asJSON bool) error {
-	files, err := devices.ReadFiles(filesDir)
+// files that fit it: the machine's, then the person's own. It needs no service: it
+// reads what the kernel and udev know.
+func listDevices(out io.Writer, root devices.Root, dirs []string, asJSON bool) error {
+	files, err := devices.ReadFiles(dirs...)
 	if err != nil {
-		return err
+		fmt.Fprintln(os.Stderr, "system-config:", printable(err.Error())) // the others still count
 	}
 	m, err := root.Read()
 	if err != nil {
@@ -45,6 +47,11 @@ func listDevices(out io.Writer, root devices.Root, filesDir string, asJSON bool)
 	}
 	for _, v := range root.Volumes() {
 		add(v.Properties())
+	}
+	for _, d := range root.Inputs() {
+		if d.Kind != "" {
+			add(d.Properties())
+		}
 	}
 	for _, d := range m.Devices {
 		if !d.Hub() {
@@ -81,7 +88,7 @@ func title(p map[string]string) string {
 		}
 	}
 	if p["Device"] == "" {
-		words = append(words, p["Bus"], p["Slot"])
+		words = append(words, p["Bus"], p["Slot"], p["Event"])
 	}
 	if name := strings.TrimSpace(p["Maker"] + " " + p["Model"]); name != "" {
 		words = append(words, "("+name+")")

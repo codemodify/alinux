@@ -3,6 +3,7 @@ package devices
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -83,5 +84,49 @@ func TestKinds(t *testing.T) {
 	p := Device{Bus: "usb", Class: "080650", Vendor: "0781", Product: "5567", Maker: "SanDisk", Name: "Cruzer Blade", Drivers: []string{"usb-storage", "uas"}}.Properties()
 	if p["Kind"] != "storage" || p["Driver"] != "usb-storage uas" || p["Model"] != "Cruzer Blade" {
 		t.Fatal(p)
+	}
+}
+
+func TestInputs(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, content string) {
+		path := filepath.Join(root, name)
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(content+"\n"), 0o644)
+	}
+	device := func(event, name, bus, vendor, product, key, rel, abs, props string) {
+		dir := "sys/class/input/" + event + "/device/"
+		write(dir+"name", name)
+		write(dir+"id/bustype", bus)
+		write(dir+"id/vendor", vendor)
+		write(dir+"id/product", product)
+		write(dir+"capabilities/key", key)
+		write(dir+"capabilities/rel", rel)
+		write(dir+"capabilities/abs", abs)
+		write(dir+"properties", props)
+	}
+	// A mouse: BTN_LEFT, RIGHT, MIDDLE; REL_X, REL_Y, REL_WHEEL.
+	device("event3", "Logitech USB Optical Mouse", "0003", "046d", "c077", "70000 0 0 0 0", "103", "0", "0")
+	// A keyboard: keys 1 to 255 or so.
+	device("event4", "AT Translated Set 2 keyboard", "0011", "0001", "0001", "fffffffffffffffe", "0", "0", "0")
+	// A touchpad: BTN_TOOL_FINGER, BTN_TOUCH, BTN_LEFT; ABS_X, ABS_Y; INPUT_PROP_POINTER.
+	device("event5", "SYNA Touchpad", "0018", "06cb", "cd8c", "6420 10000 0 0 0 0", "0", "3", "5")
+	// A power button.
+	device("event6", "Power Button", "0019", "0000", "0001", "10000000000000 0", "0", "0", "0")
+	// A lid switch: no keys.
+	device("event7", "Lid Switch", "0019", "0000", "0005", "0", "0", "0", "0")
+	got := Root(root).Inputs()
+	kinds := []string{}
+	for _, d := range got {
+		kinds = append(kinds, d.Kind)
+	}
+	if want := []string{"mouse", "keyboard", "touchpad", "keys", ""}; !slices.Equal(kinds, want) {
+		t.Fatal(kinds)
+	}
+	if p := got[0].Properties(); p["Model"] != "Logitech USB Optical Mouse" || p["Bus"] != "usb" || p["Vendor"] != "046d" || p["Event"] != "event3" {
+		t.Fatal(p)
+	}
+	if _, ok := Root(root).Input("event99"); ok {
+		t.Fatal("a device that is not there")
 	}
 }

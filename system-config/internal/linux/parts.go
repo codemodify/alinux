@@ -33,7 +33,7 @@ func Machine(h *Host) []settings.Part {
 func User(h *Host) []settings.Part {
 	var parts []settings.Part
 	var d desktop
-	for _, program := range []string{"coda-display", "hyprctl"} {
+	for _, program := range []string{"clinux-display", "hyprctl"} {
 		if _, err := exec.LookPath(program); err == nil {
 			d = running{h}
 			parts = append(parts, screens{h, d}, pointer{h, d})

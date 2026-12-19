@@ -126,6 +126,14 @@ devices have Kind (display, network, sound, storage, input, camera, bluetooth, .
 Bus, Slot, Vendor, Product, Maker, Model, Serial and Driver. Drives are read from the
 kernel's files and udev's records, as lsblk reads them, with no program run.
 
+Input devices are read from the kernel's files too, and named by what they can do, as
+udev does: keyboard, mouse, touchpad, touchscreen, tablet, or keys (a power button).
+Their keys are Kind, Model (the name the device gives), Vendor, Product, Bus and Event.
+A desktop's window manager reads the files for them: Speed (-100 to 100), Flat,
+LeftHanded, Natural and Tap change what is set for every mouse and touchpad, for that
+one device. The person's own files, in ~/.config/system-config/devices, come after the
+machine's, so theirs win in their session.
+
     # /etc/system-config/devices/photos.device
     [Match]
     Kind=disk

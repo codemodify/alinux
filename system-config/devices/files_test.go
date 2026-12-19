@@ -26,9 +26,15 @@ func TestFiles(t *testing.T) {
 	}
 	for _, bad := range []string{"Open=yes\n", "[Match]\nKind\n", "[Device]\nOpen=yes\n", "[Match]\nLabel=[\n", "[Other]\nx=y\n"} {
 		file(t, dir, "30-bad.device", bad)
-		if _, err := ReadFiles(dir); err == nil {
-			t.Errorf("taken: %q", bad)
+		if got, err := ReadFiles(dir); err == nil || len(got) != 2 {
+			t.Errorf("taken: %q, or the good files left out: %d", bad, len(got))
 		}
+	}
+	mine := t.TempDir()
+	file(t, mine, "05-photos.device", "[Match]\nLabel=PHOTOS\n[Device]\nPlace=mine\n")
+	both, _ := ReadFiles(dir, mine)
+	if got := Settings(both, stick); got["Place"] != "mine" {
+		t.Fatal("the person's own file does not come last:", got)
 	}
 	if files, err := ReadFiles(dir + "/none"); err != nil || len(files) != 0 {
 		t.Fatal(files, err)

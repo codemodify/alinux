@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/codemodify/alinux/system-config/devices"
 	"github.com/codemodify/alinux/system-config/open"
@@ -90,7 +91,11 @@ func commands() (*cliflags.Command, error) {
 			}},
 		&cliflags.Command{Name: "devices", Description: "List the devices, what a device file can match each by, and the files that fit it", Flags: &devicesFlags{},
 			Handler: func(i *cliflags.Invocation) error {
-				return listDevices(os.Stdout, devices.Root(""), i.Flags.(*devicesFlags).Files, i.Globals.(*globalFlags).JSON)
+				dirs := []string{i.Flags.(*devicesFlags).Files}
+				if home, err := os.UserHomeDir(); err == nil {
+					dirs = append(dirs, filepath.Join(home, devices.UserDir))
+				}
+				return listDevices(os.Stdout, devices.Root(""), dirs, i.Globals.(*globalFlags).JSON)
 			}},
 	)
 	return root, err

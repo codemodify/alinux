@@ -2,6 +2,7 @@ package devices
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ import (
 //
 // Every key of [Match] must fit the device; a value may hold the wildcards of
 // filepath.Match. The keys a device has depend on its kind: Kind, Label, Serial,
-// Model, Maker, Vendor, Product, Format. [Device] holds what to do; what a key means
+// Model, Maker, Vendor, Product, Format, Bus. [Device] holds what to do; what a key means
 // is the business of the part of system-config that handles the kind.
 const FilesDir = "/etc/system-config/devices"
 
@@ -34,22 +35,32 @@ type File struct {
 	Device map[string]string // key → value
 }
 
-// ReadFiles reads the device files of a folder; a folder that is not there has none.
-func ReadFiles(dir string) ([]File, error) {
-	names, err := filepath.Glob(filepath.Join(dir, "*.device"))
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(names)
+// UserDir is where a person keeps device files of their own, under their home: they
+// come after the machine's, so theirs win for what the person's session does.
+const UserDir = ".config/system-config/devices"
+
+// ReadFiles reads the device files of folders, in order; a folder that is not there
+// has none. A file that cannot be read is left out and named in the error: the
+// others still count.
+func ReadFiles(dirs ...string) ([]File, error) {
 	var files []File
-	for _, name := range names {
-		f, err := readFile(name)
+	var bad []error
+	for _, dir := range dirs {
+		names, err := filepath.Glob(filepath.Join(dir, "*.device"))
 		if err != nil {
 			return nil, err
 		}
-		files = append(files, f)
+		slices.Sort(names)
+		for _, name := range names {
+			f, err := readFile(name)
+			if err != nil {
+				bad = append(bad, err)
+				continue
+			}
+			files = append(files, f)
+		}
 	}
-	return files, nil
+	return files, errors.Join(bad...)
 }
 
 func readFile(path string) (File, error) {

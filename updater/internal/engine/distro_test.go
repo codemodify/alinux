@@ -8,8 +8,8 @@ import (
 )
 
 func TestDistro(t *testing.T) {
-	d, err := parseDistro([]byte(`{"format":1,"id":"codalinux","name":"CodaLinux","packages":["codalinux-desktop"],"start":"graphical","disk":{"system_gib":16}}`))
-	if err != nil || d.target() != "graphical.target" || d.minimumDisk() != 512<<20+37<<30 || d.Defaults.Hostname != "codalinux" || !strings.Contains(d.osRelease(), "ID=codalinux\n") {
+	d, err := parseDistro([]byte(`{"format":1,"id":"clinux","name":"clinux","packages":["clinux-desktop"],"start":"graphical","disk":{"system_gib":16}}`))
+	if err != nil || d.target() != "graphical.target" || d.minimumDisk() != 512<<20+37<<30 || d.Defaults.Hostname != "clinux" || !strings.Contains(d.osRelease(), "ID=clinux\n") {
 		t.Fatalf("%+v %v", d, err)
 	}
 	if d, err = parseDistro([]byte(`{ "format": 1, "id": "testdistro", "name": "Test Distro", "packages": [] }`)); err != nil || d.target() != "multi-user.target" || d.minimumDisk() != 512<<20+13<<30 || d.Installer != nil {

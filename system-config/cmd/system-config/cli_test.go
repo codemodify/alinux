@@ -166,7 +166,7 @@ func TestListDevices(t *testing.T) {
 		os.WriteFile(path, []byte(text), 0o644)
 	}
 	var out strings.Builder
-	if err := listDevices(&out, devices.Root(root), files, false); err != nil {
+	if err := listDevices(&out, devices.Root(root), []string{files}, false); err != nil {
 		t.Fatal(err)
 	}
 	want := "storage usb 1-2 (SanDisk Cruzer Blade)\n    Bus=usb\n    Kind=storage\n    Maker=SanDisk\n    Model=Cruzer Blade\n    Product=5567\n    Slot=1-2\n    Vendor=0781\n  files: sticks\n    Note=hello\n"
