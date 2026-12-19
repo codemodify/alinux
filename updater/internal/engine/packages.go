@@ -402,8 +402,11 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 		args = append(args, "/var/cache/pacman/pkg/"+filepath.Base(p))
 	}
 	c := sandboxWith(context.Background(), root, binds, args...)
-	c.Stdout, c.Stderr = os.Stdout, os.Stderr
-	if err := c.Run(); err != nil {
+	quiet := &withoutOptional{w: os.Stdout}
+	c.Stdout, c.Stderr = quiet, os.Stderr
+	err := c.Run()
+	_ = quiet.Close()
+	if err != nil {
 		return err
 	}
 	if err := buildLanguages(root); err != nil {
