@@ -208,7 +208,8 @@ func (v *VM) Start(fromImage bool) error {
 		"-cpu", or(c.CPU, "host"), "-smp", fmt.Sprint(c.CPUs), "-m", c.RAM,
 		"-drive", "if=pflash,format=raw,readonly=on,file=" + c.Firmware,
 		"-drive", "if=pflash,format=raw,file=" + v.path("OVMF_VARS.fd"),
-		"-drive", "if=virtio,format=qcow2,cache=writeback,file=" + disk,
+		"-drive", "if=none,id=disk0,format=qcow2,cache=writeback,file=" + disk,
+		"-device", "virtio-blk-pci,drive=disk0,bootindex=1",
 		"-device", or(c.Video, "virtio-vga"), "-display", or(c.Display, "none"), "-device", "virtio-serial-pci",
 		"-chardev", "socket,path=" + c.QGA + ",server=on,wait=off,id=qga0",
 		"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
@@ -221,10 +222,11 @@ func (v *VM) Start(fromImage bool) error {
 	if c.SecureBoot {
 		args = append(args, "-global", "driver=cfi.pflash01,property=secure,value=on")
 	}
+	// The disk comes first: an empty one does not start, so the image does, and once a
+	// system is installed the restart the installer asks for starts it.
 	if fromImage {
-		args = append(args, "-cdrom", c.ISO, "-boot", "order=d")
-	} else {
-		args = append(args, "-boot", "order=c")
+		args = append(args, "-drive", "if=none,id=cd0,media=cdrom,readonly=on,file="+c.ISO,
+			"-device", "ide-cd,drive=cd0,bootindex=2")
 	}
 	if err := writeJSON(v.path("qemu-command.json"), append([]string{"qemu-system-x86_64"}, args...)); err != nil {
 		return err
