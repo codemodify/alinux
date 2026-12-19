@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"os"
 	"os/user"
 	"slices"
 	"strings"
@@ -13,17 +14,28 @@ func TestPlugged(t *testing.T) {
 	if err != nil {
 		t.Skip(err)
 	}
-	q := "lsblk --json --nodeps --output FSTYPE,LABEL,UUID,MODEL,VENDOR,SERIAL,TRAN,PKNAME,RM,HOTPLUG -- "
 	h, calls := host(t, map[string]string{
 		"etc/system-config/devices/photos.device": "[Match]\nLabel=PHOTOS\nSerial=4C53*\n[Device]\nOpen=yes\n",
 		"proc/self/mountinfo": "36 25 8:17 / /run/media/" + me.Username + "/MY\\040PHOTOS rw,nosuid - vfat /dev/sdb1 rw\n" +
 			"37 25 8:2 / /home rw - ext4 /dev/sda2 rw\n",
-	}, map[string]string{
-		q + "/dev/sdb1": `{"blockdevices":[{"fstype":"vfat","label":"PHOTOS","pkname":"sdb","rm":false,"hotplug":false}]}`,
-		q + "/dev/sdb":  `{"blockdevices":[{"model":"Cruzer","vendor":"SanDisk ","serial":"4C530001","tran":"usb","rm":true,"hotplug":true}]}`,
-		q + "/dev/sda2": `{"blockdevices":[{"fstype":"ext4","label":"PHOTOS","pkname":"sda","rm":false,"hotplug":false}]}`,
-		q + "/dev/sda":  `{"blockdevices":[{"model":"Big","serial":"4C539999","rm":false,"hotplug":false}]}`,
-	})
+		// A USB stick, and a fixed disk with a volume of the same name.
+		"sys/devices/usb1/1-2/host6/block/sdb/dev":            "8:16",
+		"sys/devices/usb1/1-2/host6/block/sdb/sdb1/dev":       "8:17",
+		"sys/devices/usb1/1-2/host6/block/sdb/sdb1/partition": "1",
+		"run/udev/data/b8:16":                                 "E:ID_SERIAL_SHORT=4C530001\nE:ID_BUS=usb\n",
+		"run/udev/data/b8:17":                                 "E:ID_FS_TYPE=vfat\nE:ID_FS_LABEL_ENC=PHOTOS\n",
+		"sys/devices/ata1/host0/block/sda/dev":                "8:0",
+		"sys/devices/ata1/host0/block/sda/removable":          "0",
+		"sys/devices/ata1/host0/block/sda/sda2/dev":           "8:2",
+		"sys/devices/ata1/host0/block/sda/sda2/partition":     "2",
+		"run/udev/data/b8:0":                                  "E:ID_SERIAL_SHORT=4C539999\nE:ID_BUS=ata\n",
+		"run/udev/data/b8:2":                                  "E:ID_FS_TYPE=ext4\nE:ID_FS_LABEL_ENC=PHOTOS\n",
+	}, nil)
+	for name, to := range map[string]string{"sdb": "usb1/1-2/host6/block/sdb", "sdb1": "usb1/1-2/host6/block/sdb/sdb1",
+		"sda": "ata1/host0/block/sda", "sda2": "ata1/host0/block/sda/sda2"} {
+		check(t, os.MkdirAll(h.path("sys/class/block"), 0o755))
+		check(t, os.Symlink(h.path("sys/devices/"+to), h.path("sys/class/block/"+name)))
+	}
 	p := NewPlugged(h)
 	who := ""
 	p.AtScreen = func(context.Context) string { return who }
@@ -72,5 +84,12 @@ func TestAtScreen(t *testing.T) {
 	})
 	if got := atScreen(ctx, h); got != "" {
 		t.Fatal("the login screen counted as a user:", got)
+	}
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
 	}
 }

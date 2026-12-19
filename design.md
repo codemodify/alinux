@@ -120,6 +120,11 @@ its device appears. The keys a drive has are Kind (disk), Label, Format, UUID, M
 Maker, Serial and Bus (usb, sata, ...). The first setting is `Open=yes`: the drive
 opens for the person at the screen, at /run/media/USER/LABEL, as Open in the settings
 does. A drive pulled out while open is let go of, and its folder removed.
+`system-config devices` lists every device (drives, and PCI and USB devices) with the
+keys a file can match it by, the files that fit it and what they give it. PCI and USB
+devices have Kind (display, network, sound, storage, input, camera, bluetooth, ...),
+Bus, Slot, Vendor, Product, Maker, Model, Serial and Driver. Drives are read from the
+kernel's files and udev's records, as lsblk reads them, with no program run.
 
     # /etc/system-config/devices/photos.device
     [Match]

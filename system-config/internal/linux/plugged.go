@@ -2,7 +2,6 @@ package linux
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"os"
 	"strings"
@@ -55,7 +54,7 @@ func (p *Plugged) Added(ctx context.Context, device string) {
 	if !ok {
 		return
 	}
-	settings := devices.Settings(files, v.properties())
+	settings := devices.Settings(files, v.Properties())
 	if settings["Open"] != "yes" {
 		return
 	}
@@ -72,34 +71,13 @@ func (p *Plugged) Added(ctx context.Context, device string) {
 	log.Printf("opened %s for %s, as a device file asks", device, who)
 }
 
-// plugged is what the machine knows of a volume and its drive.
-type plugged struct {
-	Format, Label, UUID       string
-	Model, Maker, Serial, Bus string
-	Removable                 bool
-}
-
-func (v plugged) properties() map[string]string {
-	out := map[string]string{"Kind": "disk"}
-	for k, s := range map[string]string{"Format": v.Format, "Label": v.Label, "UUID": v.UUID,
-		"Model": v.Model, "Maker": v.Maker, "Serial": v.Serial, "Bus": v.Bus} {
-		if s != "" {
-			out[k] = s
-		}
-	}
-	return out
-}
-
 // volume waits for a new volume's format to be known: udev reads it a moment after
 // the kernel tells of the device. Only removable volumes with a format count.
-func (p *Plugged) volume(ctx context.Context, device string) (plugged, bool) {
+func (p *Plugged) volume(ctx context.Context, device string) (devices.Volume, bool) {
 	for try := 0; try < 20; try++ {
-		v, err := p.lsblk(ctx, device)
-		if err != nil {
-			return v, false // gone again, or not a block device after all
-		}
-		if !v.Removable {
-			return v, false
+		v, ok := devices.Root(p.h.Root).Volume(device)
+		if !ok || !v.Removable {
+			return v, false // gone again, or not one to pull out
 		}
 		if v.Format != "" {
 			return v, v.Format != "crypto_LUKS" && v.Format != "swap"
@@ -110,51 +88,7 @@ func (p *Plugged) volume(ctx context.Context, device string) (plugged, bool) {
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	return plugged{}, false
-}
-
-func (p *Plugged) lsblk(ctx context.Context, device string) (plugged, error) {
-	type row struct {
-		Format *string `json:"fstype"`
-		Label  *string `json:"label"`
-		UUID   *string `json:"uuid"`
-		Model  *string `json:"model"`
-		Maker  *string `json:"vendor"`
-		Serial *string `json:"serial"`
-		Bus    *string `json:"tran"`
-		Parent *string `json:"pkname"`
-		RM     bool    `json:"rm"`
-		Hot    bool    `json:"hotplug"`
-	}
-	read := func(dev string) (row, error) {
-		out, err := p.h.Run(ctx, "", "lsblk", "--json", "--nodeps", "--output",
-			"FSTYPE,LABEL,UUID,MODEL,VENDOR,SERIAL,TRAN,PKNAME,RM,HOTPLUG", "--", dev)
-		if err != nil {
-			return row{}, err
-		}
-		var list struct {
-			Devices []row `json:"blockdevices"`
-		}
-		if err = json.Unmarshal([]byte(out), &list); err != nil || len(list.Devices) != 1 {
-			return row{}, os.ErrNotExist
-		}
-		return list.Devices[0], nil
-	}
-	r, err := read(device)
-	if err != nil {
-		return plugged{}, err
-	}
-	v := plugged{Format: text(r.Format), Label: text(r.Label), UUID: text(r.UUID), Removable: r.RM || r.Hot}
-	drive := r
-	if parent := text(r.Parent); parent != "" {
-		// A partition: the drive tells the maker, model and serial.
-		if drive, err = read("/dev/" + parent); err != nil {
-			return plugged{}, err
-		}
-		v.Removable = v.Removable || drive.RM || drive.Hot
-	}
-	v.Model, v.Maker, v.Serial, v.Bus = text(drive.Model), text(drive.Maker), text(drive.Serial), text(drive.Bus)
-	return v, nil
+	return devices.Volume{}, false
 }
 
 // Removed lets go of a volume pulled out while open, and removes its empty folder.

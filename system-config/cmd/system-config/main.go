@@ -88,6 +88,10 @@ func commands() (*cliflags.Command, error) {
 				f := i.Flags.(*driversFlags)
 				return drivers(os.Stdout, devices.Root(""), f.Rules, f.All, i.Globals.(*globalFlags).JSON)
 			}},
+		&cliflags.Command{Name: "devices", Description: "List the devices, what a device file can match each by, and the files that fit it", Flags: &devicesFlags{},
+			Handler: func(i *cliflags.Invocation) error {
+				return listDevices(os.Stdout, devices.Root(""), i.Flags.(*devicesFlags).Files, i.Globals.(*globalFlags).JSON)
+			}},
 	)
 	return root, err
 }

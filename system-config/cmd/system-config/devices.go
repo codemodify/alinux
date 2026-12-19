@@ -1,0 +1,90 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/codemodify/alinux/system-config/devices"
+)
+
+type devicesFlags struct {
+	Files string `flagName:"files" flagDescription:"The folder of device files" flagDefault:"/etc/system-config/devices"`
+}
+
+// listed is one device as the devices command shows it.
+type listed struct {
+	Properties map[string]string `json:"properties"`
+	Files      []string          `json:"files"`    // the device files that fit it, in order
+	Settings   map[string]string `json:"settings"` // what they give it together
+}
+
+// listDevices shows every device with what a device file can match it by, and the
+// files that fit it. It needs no service: it reads what the kernel and udev know.
+func listDevices(out io.Writer, root devices.Root, filesDir string, asJSON bool) error {
+	files, err := devices.ReadFiles(filesDir)
+	if err != nil {
+		return err
+	}
+	m, err := root.Read()
+	if err != nil {
+		return err
+	}
+	var all []listed
+	add := func(p map[string]string) {
+		l := listed{Properties: p, Files: []string{}, Settings: devices.Settings(files, p)}
+		for _, f := range files {
+			if f.Matches(p) {
+				l.Files = append(l.Files, f.Name)
+			}
+		}
+		all = append(all, l)
+	}
+	for _, v := range root.Volumes() {
+		add(v.Properties())
+	}
+	for _, d := range m.Devices {
+		if !d.Hub() {
+			add(d.Properties())
+		}
+	}
+	if asJSON {
+		return json.NewEncoder(out).Encode(all)
+	}
+	for i, l := range all {
+		if i > 0 {
+			fmt.Fprintln(out)
+		}
+		fmt.Fprintln(out, title(l.Properties))
+		for _, k := range slices.Sorted(maps.Keys(l.Properties)) {
+			fmt.Fprintf(out, "    %s=%s\n", k, printable(l.Properties[k]))
+		}
+		if len(l.Files) > 0 {
+			fmt.Fprintln(out, "  files:", strings.Join(l.Files, ", "))
+			for _, k := range slices.Sorted(maps.Keys(l.Settings)) {
+				fmt.Fprintf(out, "    %s=%s\n", k, printable(l.Settings[k]))
+			}
+		}
+	}
+	return nil
+}
+
+// title names a device in one line: "disk /dev/sdb1 PHOTOS (SanDisk Cruzer Blade)".
+func title(p map[string]string) string {
+	var words []string
+	for _, k := range []string{"Kind", "Device", "Label"} {
+		if p[k] != "" {
+			words = append(words, p[k])
+		}
+	}
+	if p["Device"] == "" {
+		words = append(words, p["Bus"], p["Slot"])
+	}
+	if name := strings.TrimSpace(p["Maker"] + " " + p["Model"]); name != "" {
+		words = append(words, "("+name+")")
+	}
+	return printable(strings.Join(slices.DeleteFunc(words, func(w string) bool { return w == "" }), " "))
+}

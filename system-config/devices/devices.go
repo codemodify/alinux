@@ -143,3 +143,64 @@ func (r Root) usb(names *idLists) []Device {
 
 // Hub says whether a USB device is a hub, which people do not think of as a device.
 func (d Device) Hub() bool { return d.Bus == "usb" && strings.HasPrefix(d.Class, "09") }
+
+// Kind is what a device is for, in a word, from its class: "display", "network",
+// "sound", "storage", "input", "camera", "bluetooth", "printer", "hub"; "" when the
+// class says nothing people would know it by.
+func (d Device) Kind() string {
+	if len(d.Class) < 4 {
+		return ""
+	}
+	class, sub := d.Class[:2], d.Class[2:4]
+	if d.Bus == "pci" {
+		switch class {
+		case "01":
+			return "storage"
+		case "02":
+			return "network"
+		case "03":
+			return "display"
+		case "04":
+			return "sound"
+		case "09":
+			return "input"
+		case "0c":
+			if sub == "03" {
+				return "usb controller"
+			}
+		case "0d":
+			return "wireless"
+		}
+		return ""
+	}
+	switch class {
+	case "01":
+		return "sound"
+	case "02", "0a":
+		return "network"
+	case "03":
+		return "input"
+	case "06":
+		return "camera" // still images
+	case "07":
+		return "printer"
+	case "08":
+		return "storage"
+	case "09":
+		return "hub"
+	case "0e":
+		return "camera"
+	case "e0":
+		if sub == "01" {
+			return "bluetooth"
+		}
+		return "wireless"
+	}
+	return ""
+}
+
+// Properties are what device files match a device by.
+func (d Device) Properties() map[string]string {
+	return properties("Kind", d.Kind(), "Bus", d.Bus, "Slot", d.Slot, "Vendor", d.Vendor, "Product", d.Product,
+		"Maker", d.Maker, "Model", d.Name, "Serial", d.Serial, "Driver", strings.Join(d.Drivers, " "))
+}

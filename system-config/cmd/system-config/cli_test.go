@@ -149,3 +149,28 @@ func TestDrivers(t *testing.T) {
 		t.Fatalf("%v %q", err, out.String())
 	}
 }
+
+func TestListDevices(t *testing.T) {
+	root, files := t.TempDir(), t.TempDir()
+	usb := "sys/bus/usb/devices/1-2/"
+	for name, text := range map[string]string{"proc/cpuinfo": "vendor_id\t: AuthenticAMD\n", "proc/modules": "",
+		usb + "idVendor": "0781", usb + "idProduct": "5567", usb + "bDeviceClass": "00", usb + "bDeviceSubClass": "00", usb + "bDeviceProtocol": "00",
+		usb + "manufacturer": "SanDisk", usb + "product": "Cruzer Blade", usb + "1-2:1.0/bInterfaceClass": "08", usb + "1-2:1.0/bInterfaceSubClass": "06", usb + "1-2:1.0/bInterfaceProtocol": "50",
+		files + "/sticks.device": "[Match]\nKind=storage\nMaker=SanDisk\n[Device]\nNote=hello\n",
+		files + "/other.device":  "[Match]\nKind=display\n[Device]\nNote=no\n"} {
+		path := name
+		if !filepath.IsAbs(name) {
+			path = filepath.Join(root, name)
+		}
+		os.MkdirAll(filepath.Dir(path), 0o755)
+		os.WriteFile(path, []byte(text), 0o644)
+	}
+	var out strings.Builder
+	if err := listDevices(&out, devices.Root(root), files, false); err != nil {
+		t.Fatal(err)
+	}
+	want := "storage usb 1-2 (SanDisk Cruzer Blade)\n    Bus=usb\n    Kind=storage\n    Maker=SanDisk\n    Model=Cruzer Blade\n    Product=5567\n    Slot=1-2\n    Vendor=0781\n  files: sticks\n    Note=hello\n"
+	if out.String() != want {
+		t.Fatalf("%q", out.String())
+	}
+}
