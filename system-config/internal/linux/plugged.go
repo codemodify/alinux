@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -158,4 +159,39 @@ func atScreen(ctx context.Context, h *Host) string {
 		return "" // the login screen, or nobody
 	}
 	return s["Name"]
+}
+
+// OwnDrives opens drives for the person, as their own device files say, by asking
+// open: the machine's settings service, as Open in the settings does, so the same
+// rule decides (the person at the screen, a removable drive). A drive the machine's
+// files open already is left to the machine.
+func OwnDrives(ctx context.Context, events <-chan devices.Event, open func(ctx context.Context, device string) error) {
+	p := &Plugged{h: NewHost("")}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	mine := filepath.Join(home, devices.UserDir)
+	for e := range events {
+		if e.Subsystem != "block" || e.Action != "add" || e.Values["DEVNAME"] == "" {
+			continue
+		}
+		go func(device string) {
+			own, _ := devices.ReadFiles(mine)
+			if len(own) == 0 {
+				return
+			}
+			v, ok := p.volume(ctx, device)
+			if !ok || devices.Settings(own, v.Properties())["Open"] != "yes" {
+				return
+			}
+			machine, _ := devices.ReadFiles(devices.FilesDir)
+			if devices.Settings(machine, v.Properties())["Open"] == "yes" {
+				return
+			}
+			if err := open(ctx, device); err != nil {
+				log.Printf("open %s, as a device file of yours asks: %v", device, err)
+			}
+		}("/dev/" + e.Values["DEVNAME"])
+	}
 }

@@ -50,10 +50,14 @@ func TestSoundProperties(t *testing.T) {
 }
 
 func TestSoundList(t *testing.T) {
-	got := soundList([]byte(`[{"id":30,"type":"PipeWire:Interface:Device","info":{"props":{"device.bus":"pci"}}},
+	nodes := soundNodes([]byte(`[{"id":30,"type":"PipeWire:Interface:Device","info":{"props":{"device.bus":"pci"}}},
 		{"id":31,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"out","node.description":"Speakers","device.id":30}}},
 		{"id":33,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","node.name":"firefox"}}}]`))
-	if len(got) != 1 || got[0]["Kind"] != "speakers" || got[0]["Bus"] != "pci" || got[0]["Model"] != "Speakers" {
+	if len(nodes) != 1 || nodes[0].id != 31 {
+		t.Fatal(nodes)
+	}
+	got := []map[string]string{nodes[0].props}
+	if got[0]["Kind"] != "speakers" || got[0]["Bus"] != "pci" || got[0]["Model"] != "Speakers" {
 		t.Fatal(got)
 	}
 }

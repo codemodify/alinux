@@ -40,3 +40,30 @@ func TestFiles(t *testing.T) {
 		t.Fatal(files, err)
 	}
 }
+
+func TestWriteFile(t *testing.T) {
+	dir := t.TempDir()
+	f := File{Name: "mouse-logitech", Match: map[string]string{"Kind": "mouse", "Vendor": "046d"}, Device: map[string]string{"Speed": "-20", "LeftHanded": "yes"}}
+	if err := WriteFile(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadFiles(dir)
+	if err != nil || len(got) != 1 || got[0].Device["Speed"] != "-20" || got[0].Match["Vendor"] != "046d" {
+		t.Fatal(got, err)
+	}
+	if f.Text() != "[Match]\nKind=mouse\nVendor=046d\n\n[Device]\nLeftHanded=yes\nSpeed=-20\n" {
+		t.Fatalf("%q", f.Text())
+	}
+	f.Device = nil
+	if err := WriteFile(dir, f); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := ReadFiles(dir); len(got) != 0 {
+		t.Fatal("a file that does nothing stayed:", got)
+	}
+	for _, bad := range []File{{Name: "../x", Device: map[string]string{"A": "b"}}, {Name: "x", Match: map[string]string{"Kind": "a\nb"}, Device: map[string]string{"A": "b"}}} {
+		if err := WriteFile(dir, bad); err == nil {
+			t.Errorf("written: %+v", bad)
+		}
+	}
+}

@@ -140,6 +140,13 @@ login or when a USB or Bluetooth headset comes. Their keys are Kind (speakers or
 microphone), Name, Model, Maker, Vendor, Product, Bus and Form (headset, internal, ...);
 the settings are Default=yes, Volume (0 to 150) and Mute.
 
+People do not have to write files: Devices in their settings lists the mice,
+touchpads, speakers, microphones and drives there now, with the settings each can
+have, "as for all" until one is set. A change writes a file in the person's folder,
+named for the device, and takes effect at once; setting all back removes it. A drive
+of the person's own opens through the machine's settings service, as Open does, so
+the machine never reads files from a person's home.
+
     # /etc/system-config/devices/photos.device
     [Match]
     Kind=disk

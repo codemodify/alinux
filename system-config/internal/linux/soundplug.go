@@ -141,25 +141,7 @@ func (s *SoundPlugged) apply(ctx context.Context, o pwObject) {
 	if len(said) == 0 {
 		return
 	}
-	id := strconv.Itoa(o.ID)
-	wpctl := func(args ...string) {
-		if _, err := s.h.Run(ctx, "", "wpctl", args...); err != nil {
-			log.Printf("%s: wpctl %s: %v", p["Model"], strings.Join(args, " "), err)
-		}
-	}
-	if yes(said["Default"]) {
-		wpctl("set-default", id)
-	}
-	if n, err := strconv.Atoi(said["Volume"]); err == nil && n >= 0 && n <= 150 {
-		wpctl("set-volume", id, strconv.Itoa(n)+"%")
-	}
-	if m := said["Mute"]; yes(m) || no(m) {
-		mute := "0"
-		if yes(m) {
-			mute = "1"
-		}
-		wpctl("set-mute", id, mute)
-	}
+	soundSet(ctx, s.h, o.ID, p, said)
 	log.Printf("%s %s: device files say %v", p["Kind"], firstOf(p["Model"], p["Name"]), said)
 }
 
@@ -203,10 +185,20 @@ func SoundDevices(ctx context.Context) []map[string]string {
 	if err != nil {
 		return nil
 	}
-	return soundList(out)
+	var list []map[string]string
+	for _, n := range soundNodes(out) {
+		list = append(list, n.props)
+	}
+	return list
 }
 
-func soundList(dump []byte) []map[string]string {
+// soundNode is a speaker or a microphone: PipeWire's id, and its properties.
+type soundNode struct {
+	id    int
+	props map[string]string
+}
+
+func soundNodes(dump []byte) []soundNode {
 	var objects []pwObject
 	if json.Unmarshal(dump, &objects) != nil {
 		return nil
@@ -217,15 +209,38 @@ func soundList(dump []byte) []map[string]string {
 			devs[o.ID] = o.Info.Props
 		}
 	}
-	var list []map[string]string
+	var list []soundNode
 	for _, o := range objects {
 		if o.Info == nil || o.Type != "PipeWire:Interface:Node" {
 			continue
 		}
 		if class := prop(o.Info.Props, "media.class"); class == "Audio/Sink" || class == "Audio/Source" {
 			device, _ := strconv.Atoi(prop(o.Info.Props, "device.id"))
-			list = append(list, soundProperties(o.Info.Props, devs[device]))
+			list = append(list, soundNode{o.ID, soundProperties(o.Info.Props, devs[device])})
 		}
 	}
 	return list
+}
+
+// soundSet does what device files say to a speaker or microphone, by PipeWire's id.
+func soundSet(ctx context.Context, h *Host, node int, p, said map[string]string) {
+	id := strconv.Itoa(node)
+	wpctl := func(args ...string) {
+		if _, err := h.Run(ctx, "", "wpctl", args...); err != nil {
+			log.Printf("%s: wpctl %s: %v", p["Model"], strings.Join(args, " "), err)
+		}
+	}
+	if yes(said["Default"]) {
+		wpctl("set-default", id)
+	}
+	if n, err := strconv.Atoi(said["Volume"]); err == nil && n >= 0 && n <= 150 {
+		wpctl("set-volume", id, strconv.Itoa(n)+"%")
+	}
+	if m := said["Mute"]; yes(m) || no(m) {
+		mute := "0"
+		if yes(m) {
+			mute = "1"
+		}
+		wpctl("set-mute", id, mute)
+	}
 }

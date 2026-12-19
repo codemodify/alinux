@@ -22,6 +22,7 @@ import (
 	"github.com/codemodify/alinux/system-config/internal/linux"
 	"github.com/codemodify/alinux/system-config/open"
 	"github.com/codemodify/alinux/system-config/rpc"
+	"github.com/codemodify/alinux/system-config/settings"
 	"goframework.io/networking-connections/peer"
 	dbus "goframework.io/system-dbus"
 )
@@ -86,6 +87,13 @@ func serveUser(ctx context.Context) error {
 		return err
 	}
 	go linux.WatchSoundDevices(ctx)
+	if events, err := devices.Watch(ctx); err == nil {
+		machine := rpc.Remote{Path: rpc.Socket}
+		go linux.OwnDrives(ctx, events, func(ctx context.Context, device string) error {
+			_, err := machine.Apply(ctx, settings.Request{Area: "disks", Section: "volumes", Key: device, Action: "open"}, nil)
+			return err
+		})
+	}
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

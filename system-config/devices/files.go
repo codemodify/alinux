@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -132,4 +134,52 @@ func Settings(files []File, properties map[string]string) map[string]string {
 		}
 	}
 	return out
+}
+
+// Text is a file as it is written: [Match], then [Device], keys in order.
+func (f File) Text() string {
+	var b strings.Builder
+	for _, group := range []struct {
+		name   string
+		values map[string]string
+	}{{"Match", f.Match}, {"Device", f.Device}} {
+		if b.Len() > 0 {
+			b.WriteString("\n")
+		}
+		b.WriteString("[" + group.name + "]\n")
+		for _, k := range slices.Sorted(maps.Keys(group.values)) {
+			b.WriteString(k + "=" + group.values[k] + "\n")
+		}
+	}
+	return b.String()
+}
+
+// WriteFile puts a file in a folder as NAME.device, in place of the one there; a file
+// with nothing under [Device] is removed instead, as it would do nothing.
+func WriteFile(dir string, f File) error {
+	path := filepath.Join(dir, f.Name+".device")
+	if f.Name == "" || strings.ContainsAny(f.Name, `/\`) || strings.HasPrefix(f.Name, ".") {
+		return fmt.Errorf("%q is no name for a device file", f.Name)
+	}
+	if len(f.Device) == 0 {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	for _, values := range []map[string]string{f.Match, f.Device} {
+		for k, v := range values {
+			if k == "" || strings.ContainsAny(k, "=\n\r[]#;") || strings.ContainsAny(v, "\n\r") {
+				return fmt.Errorf("%q=%q cannot be written in a device file", k, v)
+			}
+		}
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	next := path + ".new"
+	if err := os.WriteFile(next, []byte(f.Text()), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(next, path)
 }
