@@ -140,4 +140,3 @@ func (h *Host) memory() string {
 	}
 	return ""
 }
-

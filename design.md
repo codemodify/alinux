@@ -109,6 +109,27 @@ has alinux's); `system-config drivers` reads the machine and the rules, and
 system-update finds the packages that hold the firmware. What was found is in `/etc/system-update.d/hardware.txt`. If a later
 search fails, the last list stands.
 
+### Device files
+
+A device can have settings of its own, the way systemd has unit files: a file in
+`/etc/system-config/devices/NAME.device` names the devices it is for under `[Match]`
+and what to do with them under `[Device]`. Every key of `[Match]` must fit, with `*`
+and `?` as wildcards; files are read in name order and a later one wins. system-configd
+listens to the kernel's own device messages (no udev rules), and applies a file when
+its device appears. The keys a drive has are Kind (disk), Label, Format, UUID, Model,
+Maker, Serial and Bus (usb, sata, ...). The first setting is `Open=yes`: the drive
+opens for the person at the screen, at /run/media/USER/LABEL, as Open in the settings
+does. A drive pulled out while open is let go of, and its folder removed.
+
+    # /etc/system-config/devices/photos.device
+    [Match]
+    Kind=disk
+    Label=PHOTOS
+    Serial=4C530001*
+
+    [Device]
+    Open=yes
+
 ### Our own software
 
 Arch does not carry alinux's or a spinoff's programs. Each project publishes them

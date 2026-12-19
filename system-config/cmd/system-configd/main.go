@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/codemodify/alinux/system-config/devices"
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/internal/approve"
 	"github.com/codemodify/alinux/system-config/internal/authority"
@@ -56,6 +57,11 @@ func run(args []string) error {
 	}
 	go linux.WatchBattery(ctx, host)
 	go answerForPolkit(ctx)
+	if events, err := devices.Watch(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, "system-configd: devices are not watched:", err)
+	} else {
+		go linux.NewPlugged(host).Watch(ctx, events)
+	}
 	// Anyone may ask; what they may change is decided for each request.
 	return serve(ctx, rpc.Socket, 0o666, e, authorize)
 }
