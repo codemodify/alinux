@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	. "github.com/codemodify/alinux/system-config/settings"
 )
@@ -44,8 +45,10 @@ func text(s *string) string {
 }
 
 func (p disks) Read(ctx context.Context) ([]Section, error) {
+	// With NAME among the columns, partitions and unlocked volumes come as children of
+	// their drive; without it lsblk lists them all side by side.
 	out, err := p.h.Run(ctx, "", "lsblk", "--json", "--bytes", "--output",
-		"PATH,TYPE,SIZE,FSUSED,FSAVAIL,FSTYPE,LABEL,MODEL,RM,HOTPLUG,MOUNTPOINTS")
+		"NAME,PATH,TYPE,SIZE,FSUSED,FSAVAIL,FSTYPE,LABEL,MODEL,RM,HOTPLUG,MOUNTPOINTS")
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +65,7 @@ func (p disks) Read(ctx context.Context) ([]Section, error) {
 		{ID: "format", Title: "Format", Kind: Text, ReadOnly: true}, {ID: "place", Title: "Open at", Kind: Text, ReadOnly: true}}}
 	var visit func(d blockDevice, drive string, removable bool)
 	visit = func(d blockDevice, drive string, removable bool) {
-		if format := text(d.Format); format != "" && format != "crypto_LUKS" && format != "swap" {
+		if format := text(d.Format); format != "" && format != "swap" {
 			r := Record{Key: d.Path, Title: d.Path, Values: Values{"size": size(d.Size), "format": format, "label": text(d.Label)}}
 			if label := text(d.Label); label != "" {
 				r.Title = label + " (" + d.Path + ")"
@@ -76,7 +79,12 @@ func (p disks) Read(ctx context.Context) ([]Section, error) {
 			if d.Free != nil {
 				r.Values["free"] = size(*d.Free)
 			}
-			if removable {
+			if removable && format == "crypto_LUKS" {
+				if len(d.Children) == 0 {
+					r.Actions = []Action{{ID: "unlock", Title: "Unlock", Fields: []Field{
+						{ID: "passphrase", Title: "Passphrase", Kind: Secret, Required: true}}}}
+				}
+			} else if removable {
 				if _, kind := mountOptions(format, "", ""); r.Values["place"] == "" && kind != "" {
 					r.Actions = []Action{{ID: "open", Title: "Open"}}
 				} else if r.Values["place"] != "" {
@@ -105,18 +113,75 @@ func (p disks) Read(ctx context.Context) ([]Section, error) {
 // closes it so the drive can be pulled out. The engine has checked that the volume is
 // removable: only those offer the actions.
 func (p disks) Apply(ctx context.Context, c Change) (*Request, error) {
-	if c.Action == "close" {
+	switch c.Action {
+	case "close":
 		_, err := p.h.Run(ctx, "", "umount", "--all-targets", "--", c.Key)
 		if err == nil && strings.HasPrefix(c.Before["place"], mediaRoot+"/") {
 			_ = os.Remove(p.h.path(c.Before["place"])) // the empty folder; a busy one stays
 		}
+		if name, ours := unlockedName(c.Key); ours && err == nil {
+			// Locked again: opening it takes the passphrase, so there is no undo.
+			_, err = p.h.Run(ctx, "", "cryptsetup", "close", "--", name)
+			return nil, err
+		}
 		return &Request{Area: "disks", Section: "volumes", Key: c.Key, Action: "open"}, err
+	case "unlock":
+		return p.unlock(ctx, c)
 	}
-	who, err := user.Lookup(c.User)
+	return p.open(ctx, c.User, c.Key, c.Before["format"], c.Before["label"])
+}
+
+// The unlocked side of an encrypted volume is /dev/mapper/media-NAME, for /dev/NAME.
+const unlockedPrefix = "media-"
+
+func unlockedName(device string) (string, bool) {
+	name, ok := strings.CutPrefix(device, "/dev/mapper/"+unlockedPrefix)
+	return unlockedPrefix + name, ok && name != ""
+}
+
+// unlock opens an encrypted volume with its passphrase, then opens what it holds for
+// the user, as Open does.
+func (p disks) unlock(ctx context.Context, c Change) (*Request, error) {
+	name := unlockedPrefix + filepath.Base(c.Key)
+	if _, err := p.h.Run(ctx, c.Values["passphrase"], "cryptsetup", "open", "--type", "luks", "--key-file=-", "--", c.Key, name); err != nil {
+		if strings.Contains(err.Error(), "No key available") {
+			return nil, Errorf("passphrase", "this passphrase does not unlock the drive")
+		}
+		return nil, err
+	}
+	inside := "/dev/mapper/" + name
+	var format, label string
+	for try := 0; try < 20 && format == ""; try++ {
+		if try > 0 {
+			time.Sleep(250 * time.Millisecond) // udev reads what is inside
+		}
+		out, _ := p.h.Run(ctx, "", "lsblk", "--noheadings", "--nodeps", "--pairs", "--output", "FSTYPE,LABEL", "--", inside)
+		format, label = pairValue(out, "FSTYPE"), pairValue(out, "LABEL")
+	}
+	if _, err := p.open(ctx, c.User, inside, format, label); err != nil {
+		_, _ = p.h.Run(ctx, "", "cryptsetup", "close", "--", name)
+		return nil, err
+	}
+	return &Request{Area: "disks", Section: "volumes", Key: inside, Action: "close"}, nil
+}
+
+// pairValue reads KEY="value" from lsblk --pairs.
+func pairValue(out, key string) string {
+	_, rest, ok := strings.Cut(out, key+`="`)
+	if !ok {
+		return ""
+	}
+	value, _, _ := strings.Cut(rest, `"`)
+	return value
+}
+
+// open opens a volume for a user under /run/media/USER.
+func (p disks) open(ctx context.Context, account, device, format, label string) (*Request, error) {
+	who, err := user.Lookup(account)
 	if err != nil {
-		return nil, Errorf("", "unknown user %q", c.User)
+		return nil, Errorf("", "unknown user %q", account)
 	}
-	format := c.Before["format"]
+	c := Change{Request: Request{Key: device}, Before: Values{"label": label}}
 	options, kind := mountOptions(format, who.Uid, who.Gid)
 	if kind == "" {
 		return nil, Errorf("", "volumes formatted as %s are not opened here", format)

@@ -370,7 +370,7 @@ func TestSound(t *testing.T) {
 }
 
 func TestDisks(t *testing.T) {
-	h, calls := host(t, nil, map[string]string{"lsblk --json --bytes --output PATH,TYPE,SIZE,FSUSED,FSAVAIL,FSTYPE,LABEL,MODEL,RM,HOTPLUG,MOUNTPOINTS": `{"blockdevices":[
+	h, calls := host(t, nil, map[string]string{"lsblk --json --bytes --output NAME,PATH,TYPE,SIZE,FSUSED,FSAVAIL,FSTYPE,LABEL,MODEL,RM,HOTPLUG,MOUNTPOINTS": `{"blockdevices":[
 		{"path":"/dev/sda","type":"disk","size":64000000000,"model":"Big","rm":false,"hotplug":false,"mountpoints":[null],"children":[{"path":"/dev/sda1","type":"part","size":1000,"fstype":"ext4","fsavail":500,"mountpoints":["/home","/"]}]},
 		{"path":"/dev/sdb","type":"disk","size":8000000000,"model":"Stick","rm":true,"hotplug":true,"mountpoints":[null],"children":[{"path":"/dev/sdb1","type":"part","size":1000,"fstype":"vfat","label":"PHOTOS","mountpoints":[null]}]}]}`})
 	p := disks{h}
@@ -586,5 +586,54 @@ func TestBluetoothPairing(t *testing.T) {
 	p := bluetooth{h}
 	if _, err := p.Apply(ctx, Change{Request: Request{Section: "devices", Key: "02:00:00:00:00:01", Action: "pair"}, Output: &out}); err != nil || !paired.Load() || !strings.Contains(out.String(), "000042") {
 		t.Fatal(err, out.String())
+	}
+}
+
+func TestEncryptedStick(t *testing.T) {
+	me, err := user.Current()
+	if err != nil {
+		t.Skip(err)
+	}
+	h, calls := host(t, nil, map[string]string{
+		"lsblk --json --bytes --output NAME,PATH,TYPE,SIZE,FSUSED,FSAVAIL,FSTYPE,LABEL,MODEL,RM,HOTPLUG,MOUNTPOINTS": `{"blockdevices":[
+		{"path":"/dev/sdc","type":"disk","size":8000000000,"model":"Stick","rm":true,"hotplug":true,"mountpoints":[null],"children":[{"path":"/dev/sdc1","type":"part","size":1000,"fstype":"crypto_LUKS","mountpoints":[null]}]}]}`,
+		"lsblk --noheadings --nodeps --pairs --output FSTYPE,LABEL -- /dev/mapper/media-sdc1": `FSTYPE="vfat" LABEL="SECRET"`,
+	})
+	p := disks{h}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections[1].Records) != 1 {
+		t.Fatal(sections, err)
+	}
+	locked := sections[1].Records[0]
+	if len(locked.Actions) != 1 || locked.Actions[0].ID != "unlock" || locked.Actions[0].Fields[0].Kind != Secret {
+		t.Fatal(locked)
+	}
+	if err := apply(t, p, Request{Section: "volumes", Key: "/dev/sdc1", Action: "unlock", Values: Values{"passphrase": "open sesame"}}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"cryptsetup open --type luks --key-file=- -- /dev/sdc1 media-sdc1 open sesame",
+		"mount -t vfat -o nosuid,nodev,relatime,uid=" + me.Uid + ",gid=" + me.Gid + ",dmask=0077,fmask=0177,utf8,shortname=mixed,flush -- /dev/mapper/media-sdc1 /run/media/" + me.Username + "/SECRET"}
+	for _, w := range want {
+		if !slices.Contains(*calls, w) {
+			t.Fatal(w, *calls)
+		}
+	}
+	undo, err := p.Apply(ctx, Change{Request: Request{Section: "volumes", Key: "/dev/mapper/media-sdc1", Action: "close"}, Before: Values{"place": "/run/media/" + me.Username + "/SECRET"}})
+	if err != nil || undo != nil || (*calls)[len(*calls)-1] != "cryptsetup close -- media-sdc1" {
+		t.Fatal(undo, err, *calls)
+	}
+
+	// A wrong passphrase is said plainly, and nothing is opened.
+	run := h.Run
+	h.Run = func(ctx context.Context, input, name string, args ...string) (string, error) {
+		if name == "cryptsetup" {
+			return "", errors.New("cryptsetup: No key available with this passphrase.")
+		}
+		return run(ctx, input, name, args...)
+	}
+	*calls = nil
+	err = apply(t, p, Request{Section: "volumes", Key: "/dev/sdc1", Action: "unlock", Values: Values{"passphrase": "wrong"}})
+	if err == nil || !strings.Contains(err.Error(), "does not unlock") || slices.ContainsFunc(*calls, func(c string) bool { return strings.HasPrefix(c, "mount") }) {
+		t.Fatal(err, *calls)
 	}
 }

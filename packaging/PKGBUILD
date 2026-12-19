@@ -66,7 +66,7 @@ package_system-keyring() {
 
 package_system-config() {
   pkgdesc="Shows and changes a machine's settings from a terminal"
-  depends=(hwdata iproute2 kmod nftables pam systemd util-linux)
+  depends=(cryptsetup hwdata iproute2 kmod nftables pam systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'cups: printers' 'glibc-locales: all languages')
   local from="$ALINUX_SOURCE/system-config"
   install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui"

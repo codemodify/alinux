@@ -70,7 +70,7 @@ func (p ownDevices) list(ctx context.Context, section string) []owned {
 		}
 	case "drives":
 		for _, v := range devices.Root(p.h.Root).Volumes() {
-			if !v.Removable || v.Format == "" {
+			if !v.Removable || v.Format == "" || v.Format == "crypto_LUKS" { // that one takes a passphrase
 				continue
 			}
 			match := map[string]string{"Kind": "disk", "UUID": v.UUID}

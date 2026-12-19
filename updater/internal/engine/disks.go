@@ -19,7 +19,8 @@ func disksCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command("lsblk", "-J", "-b", "-o", "PATH,SIZE,TYPE,MODEL,RO,MOUNTPOINTS").Output()
+	// With NAME among the columns, partitions come as children of their disk.
+	out, err := exec.Command("lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,MODEL,RO,MOUNTPOINTS").Output()
 	if err != nil {
 		return fmt.Errorf("lsblk: %w", err)
 	}

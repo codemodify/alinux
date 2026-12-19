@@ -94,17 +94,32 @@ func (p *Plugged) volume(ctx context.Context, device string) (devices.Volume, bo
 
 // Removed lets go of a volume pulled out while open, and removes its empty folder.
 func (p *Plugged) Removed(ctx context.Context, device string) {
-	for _, place := range mountedFrom(p.h.read("proc/self/mountinfo"), device) {
-		if !strings.HasPrefix(place, mediaRoot+"/") {
-			continue // opened by someone else, some other way: theirs to close
+	mountinfo := p.h.read("proc/self/mountinfo")
+	// An encrypted volume is mounted from its unlocked side, which is then locked.
+	unlocked := unlockedPrefix + filepath.Base(device)
+	if inside := mountedFrom(mountinfo, "/dev/mapper/"+unlocked); len(inside) > 0 {
+		for _, place := range inside {
+			p.letGo(ctx, device, place)
 		}
-		if _, err := p.h.Run(ctx, "", "umount", "--lazy", "--", place); err != nil {
-			log.Printf("let go of %s: %v", place, err)
-			continue
+		if _, err := p.h.Run(ctx, "", "cryptsetup", "close", "--", unlocked); err != nil {
+			log.Printf("lock %s again: %v", unlocked, err)
 		}
-		_ = os.Remove(p.h.path(place))
-		log.Printf("%s was pulled out while open at %s", device, place)
 	}
+	for _, place := range mountedFrom(mountinfo, device) {
+		p.letGo(ctx, device, place)
+	}
+}
+
+func (p *Plugged) letGo(ctx context.Context, device, place string) {
+	if !strings.HasPrefix(place, mediaRoot+"/") {
+		return // opened by someone else, some other way: theirs to close
+	}
+	if _, err := p.h.Run(ctx, "", "umount", "--lazy", "--", place); err != nil {
+		log.Printf("let go of %s: %v", place, err)
+		return
+	}
+	_ = os.Remove(p.h.path(place))
+	log.Printf("%s was pulled out while open at %s", device, place)
 }
 
 // mountedFrom lists where a device is mounted, from /proc/self/mountinfo.

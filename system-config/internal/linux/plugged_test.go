@@ -93,3 +93,13 @@ func check(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestPulledOutUnlocked(t *testing.T) {
+	h, calls := host(t, map[string]string{
+		"proc/self/mountinfo": "40 25 254:1 / /run/media/ann/SECRET rw,nosuid - vfat /dev/mapper/media-sdc1 rw\n",
+	}, nil)
+	NewPlugged(h).Removed(ctx, "/dev/sdc1")
+	if !slices.Equal(*calls, []string{"umount --lazy -- /run/media/ann/SECRET", "cryptsetup close -- media-sdc1"}) {
+		t.Fatal(*calls)
+	}
+}

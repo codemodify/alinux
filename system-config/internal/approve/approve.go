@@ -132,7 +132,7 @@ func brightness(w What) bool {
 
 // removable is opening a removable drive, or making it safe to pull out.
 func removable(w What) bool {
-	return w.Op == "apply" && w.Area == "disks" && (w.Action == "open" || w.Action == "close")
+	return w.Op == "apply" && w.Area == "disks" && (w.Action == "open" || w.Action == "close" || w.Action == "unlock")
 }
 
 // power is making the machine sleep, hibernate, restart or turn off.
