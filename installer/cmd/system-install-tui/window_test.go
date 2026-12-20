@@ -56,10 +56,12 @@ func fill(t *testing.T, f *fake) *uitest.Driver {
 	t.Log("\n" + d.Screen())
 	d.Press("left") // us to fr
 	d.Press("tab", "tab", "tab", "tab")
+	// The fields start with the account "user" and the password 1.
+	d.Press("ctrl+u")
 	d.Type("ann")
-	d.Press("tab")
+	d.Press("tab", "ctrl+u")
 	d.Type("secret")
-	d.Press("tab")
+	d.Press("tab", "ctrl+u")
 	d.Type("other")
 	d.Press("ctrl+s")
 	see(t, d, "he passwords differ")

@@ -42,6 +42,9 @@ func ReadDistro(path string) Distro {
 		d.ID, d.Name, d.Parent = "blinux", "blinux", "alinux"
 	}
 	d.Disk.SystemGiB, d.Defaults.Hostname, d.Defaults.Language = 4, d.ID, "en_US.UTF-8"
+	// The owner's choice (2026-12-20): the account "user" with the password 1, to change
+	// in the installer's form.
+	d.Defaults.User, d.Defaults.Password = "user", "1"
 	if text, err := os.ReadFile(path); err == nil {
 		// system-install reads the same file and refuses a damaged one.
 		_ = json.Unmarshal(text, &d)
@@ -229,10 +232,6 @@ func (l Live) Keyboard(layout string) error {
 	return l.SetKeyboard(layout)
 }
 
-type writer func(string)
-
-func (w writer) Write(b []byte) (int, error) { w(string(b)); return len(b), nil }
-
 // Arguments are system-install's for the answers; the password goes on its input.
 func Arguments(v settings.Values) []string {
 	args := []string{"--disk", v["disk"], "--user", v["user"], "--hostname", v["hostname"],
@@ -246,8 +245,9 @@ func Arguments(v settings.Values) []string {
 func (Live) Install(ctx context.Context, v settings.Values, output func(string)) error {
 	c := exec.CommandContext(ctx, "system-install", Arguments(v)...)
 	c.Stdin = io.MultiReader(strings.NewReader(v["password"]), strings.NewReader("\n"))
-	c.Stdout = writer(output)
-	c.Stderr = c.Stdout
+	out := &shownLines{output: output}
+	defer out.Close()
+	c.Stdout, c.Stderr = out, out
 	return c.Run()
 }
 
