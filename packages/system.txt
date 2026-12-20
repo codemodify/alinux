@@ -31,6 +31,5 @@ systemd-resolvconf
 iptables
 nftables
 
-# A virtual machine's host can talk to the system (blinux adds QEMU, to check a new
-# system copy)
+# A virtual machine's host can talk to the system
 qemu-guest-agent

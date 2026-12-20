@@ -67,14 +67,14 @@ read-only. An update:
 
 1. downloads the current Arch packages and shows the changes;
 2. builds a new system in the copy that is not in use;
-3. starts an exact copy of it in a virtual machine and checks it;
+3. starts it in a container and checks that its services come up;
 4. tries it once, at the next restart the user chooses;
 5. keeps it if the checks pass, and otherwise returns to the old system.
 
 If Arch is broken on a given day, the machine stays on its working system.
 
-A machine without virtualization skips step 3, with a notice. Steps 4 and 5 still
-protect it.
+The trial start in step 4 counts its tries: a system that does not reach a working
+start in time is dropped, and the old one starts again.
 
 ### Going back
 
