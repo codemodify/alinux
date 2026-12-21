@@ -140,6 +140,10 @@ func (w *window) install(v settings.Values) {
 				widgets.Alert(w.app, "The installation stopped", "It stopped"+where+". The details behind this window say why. Nothing starts from the disk yet; you can try again.", nil)
 				return
 			}
+			if details != nil { // opened by a key pressed while it ran: the result goes on top
+				details.Close()
+				details = nil
+			}
 			dialog.Close()
 			widgets.Confirm(w.app, "Installed", w.distro.Name+" is installed. Remove the installer medium when the machine restarts, then log in as "+v["user"]+".",
 				[]string{"Later", "Restart now"}, func(i int) {
