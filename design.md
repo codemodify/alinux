@@ -271,6 +271,15 @@ asks for the disk, the user, the language and whether to encrypt, and shows what
 will be erased before doing anything. Spinoffs may add a graphical UI. Interfaces
 share the approach used by system-config.
 
+While it installs, every interface shows the same steps and one bar, not a log:
+Prepare disk; Install OS (Verify + unpack packages, then one part per layer, such
+as "Base system (alinux)", "Sandboxes (blinux)", "Desktop (clinux)", then Set up
+account and Set up boot); Done. The log stays behind a Details button and opens by
+itself when a step fails, which is marked with ×. The engine sends these steps as
+JSON lines on `system-install --progress-fd N`: one plan of steps with weights,
+then step starts and counts (updater/internal/engine/progress.go). The exit status is the outcome. The shared model is
+installer/install/steps.go.
+
 ## The clinux desktop
 
 The desktop is designed in the clinux repository. Its direction affects alinux
