@@ -76,7 +76,13 @@ func entryText(d Deployment) string {
 	if name == "" {
 		name = "alinux"
 	}
-	return fmt.Sprintf("title %s %s\nefi /system/%s/%s\noptions %s\n", name, d.ID, d.Core, ukiName, kernelOptions(d))
+	// The boot menu names a system copy by when it was made, as people read it
+	// (the owner, 2026-12-21); its ID stays in the entry's file name.
+	title := name + " " + d.ID
+	if !d.Created.IsZero() {
+		title = name + ", " + d.Created.Local().Format("2 Jan 2006 15:04")
+	}
+	return fmt.Sprintf("title %s\nefi /system/%s/%s\noptions %s\n", title, d.Core, ukiName, kernelOptions(d))
 }
 
 // kernelOptions is a system's kernel command line. It is the same for its trial and
