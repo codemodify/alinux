@@ -103,7 +103,7 @@ func TestInstall(t *testing.T) {
 	if strings.Contains(d.Screen(), "inode") {
 		t.Fatal("the log shows without Details")
 	}
-	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] != settings.Off { // alinux does not encrypt
+	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] == settings.On { // alinux does not encrypt, and does not ask
 		t.Fatal(f.installed, f.layout)
 	}
 	d.Press("enter")
@@ -124,11 +124,11 @@ func TestFailure(t *testing.T) {
 	see(t, d, "Writing inode tables: done")
 	d.Press("escape") // closes the details
 	see(t, d, "× Install OS")
-	see(t, d, "✓ Verify + unpack packages")
-	see(t, d, "✓ Base system (alinux)")
+	see(t, d, "√ Verify + unpack packages")
+	see(t, d, "√ Base system (alinux)")
 	see(t, d, "× Sandboxes (blinux)")
 	see(t, d, "· Set up boot")
-	see(t, d, "✓ Prepare disk")
+	see(t, d, "√ Prepare disk")
 	t.Log("\n" + d.Screen())
 	if f.restarted {
 		t.Fatal("restarted")

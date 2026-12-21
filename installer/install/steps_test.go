@@ -25,7 +25,7 @@ func TestSteps(t *testing.T) {
 		t.Fatalf("fraction %v, want 0.3", f)
 	}
 	text := RowsText(s.Rows(), 40)
-	if !strings.Contains(text, " ✓ Prepare the disk\n") || !strings.Contains(text, "› Unpack the packages") || !strings.Contains(text, "5 of 10") || !strings.Contains(text, "    › glibc") {
+	if !strings.Contains(text, " √ Prepare the disk\n") || !strings.Contains(text, "› Unpack the packages") || !strings.Contains(text, "5 of 10") || !strings.Contains(text, "    › glibc") {
 		t.Fatal(text)
 	}
 	// 3 minutes for 30%: 7 more.
@@ -69,9 +69,9 @@ func TestGroups(t *testing.T) {
 		s.Apply(e, time.Now())
 	}
 	want := []string{
-		" ✓ Prepare disk",
+		" √ Prepare disk",
 		" › Install OS",
-		"     ✓ Verify + unpack packages             2 of 2",
+		"     √ Verify + unpack packages             2 of 2",
 		"     · Base system (alinux)",
 		"     · Desktop (clinux)",
 		" · Done",

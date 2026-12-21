@@ -14,6 +14,9 @@ systemd-resolvconf
 iptables
 nano
 less
+# A console font with the installer's marks (√ › × · …), large enough to read on a
+# 1080p screen: vconsole.conf sets ter-v24n. Only the installer image has it.
+terminus-font
 qemu-guest-agent
 system-update
 system-installer

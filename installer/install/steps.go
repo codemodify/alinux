@@ -49,6 +49,10 @@ const (
 // as empty boxes.
 func (s State) Mark() string { return [...]string{"·", "›", "✓", "×"}[s] }
 
+// TextMark is the state's sign on a text console, whose fonts (the kernel's own, and
+// Terminus on the installer image) have √ but not ✓.
+func (s State) TextMark() string { return [...]string{"·", "›", "√", "×"}[s] }
+
 // Steps is what both installers show while one installs: the steps, the parts the
 // system is made of, and one bar. Not safe for concurrent use: the screen's
 // goroutine applies the events.
@@ -316,7 +320,7 @@ func RowsText(rows []Row, width int) string {
 		if i > 0 {
 			b.WriteByte('\n')
 		}
-		left := strings.Repeat("    ", r.Indent) + " " + r.State.Mark() + " " + r.Title
+		left := strings.Repeat("    ", r.Indent) + " " + r.State.TextMark() + " " + r.Title
 		b.WriteString(left)
 		if r.Count != "" {
 			gap := width - utf8.RuneCountInString(left) - utf8.RuneCountInString(r.Count)

@@ -89,12 +89,7 @@ func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
 	if len(c.Disks) == 1 {
 		start["disk"] = c.Disks[0].Value
 	}
-	encrypt := settings.Field{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true, Options: settings.Titled(settings.On, "Yes", settings.Off, "No"), Help: "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"}
-	if !d.TwoCopies() {
-		start["encrypt"] = settings.Off
-		encrypt.Options, encrypt.Help = settings.Titled(settings.Off, "No"), d.Name+" keeps the disk as Arch does; blinux encrypts it"
-	}
-	return []settings.Field{
+	fields := []settings.Field{
 		{ID: "keyboard", Title: "Keyboard", Kind: settings.Choice, Required: true, Options: c.Keyboards, Help: "Used at once, also for the password below"},
 		{ID: "language", Title: "Language", Kind: settings.Choice, Required: true, Options: c.Languages},
 		{ID: "timezone", Title: "Time zone", Kind: settings.Choice, Required: true, Options: c.Zones},
@@ -103,8 +98,15 @@ func Questions(d Distro, c Choices) ([]settings.Field, settings.Values) {
 		{ID: "password", Title: "Password", Kind: settings.Secret, Required: true},
 		{ID: "again", Title: "Password again", Kind: settings.Secret, Required: true},
 		{ID: "disk", Title: "Disk", Kind: settings.Choice, Required: true, Options: c.Disks, Help: "Everything on it is erased"},
-		encrypt,
-	}, start
+	}
+	// alinux keeps the disk as Arch does: it has no choice to show.
+	if !d.TwoCopies() {
+		start["encrypt"] = settings.Off
+		return fields, start
+	}
+	return append(fields, settings.Field{ID: "encrypt", Title: "Encrypt the disk", Kind: settings.Choice, Required: true,
+		Options: settings.Titled(settings.On, "Yes", settings.Off, "No"),
+		Help:    "Protects your files if the machine is lost. Asks for your password at each start; nobody can recover the files without it"}), start
 }
 
 // Page is a step of the questions: a title, and the IDs of its fields in order.
@@ -207,7 +209,12 @@ func Disks(found []string) []settings.Option {
 			continue
 		}
 		bytes, _ := strconv.ParseFloat(parts[1], 64)
-		disks = append(disks, settings.Option{Value: parts[0], Title: fmt.Sprintf("%s  %.0f GB  %s", parts[0], bytes/1e9, parts[2])})
+		title := fmt.Sprintf("%s  %.0f GB", parts[0], bytes/1e9)
+		// A disk that names no model, as a virtual machine's, is shown by size alone.
+		if model := parts[2]; model != "" && model != "(unknown model)" {
+			title += "  " + model
+		}
+		disks = append(disks, settings.Option{Value: parts[0], Title: title})
 	}
 	return disks
 }
