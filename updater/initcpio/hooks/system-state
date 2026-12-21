@@ -33,17 +33,18 @@ system_unlock() {
     [ -z "$system_layout" ] || loadkeys -q -u -C "$system_screen" "$system_layout" >/dev/null 2>&1
     echo 4 > /proc/sys/kernel/printk
     echo 'The disk waits for its password, on the screen.' > /dev/console
-    printf '\033c\n  This machine is encrypted.\n\n' > "$system_screen"
+    # The owner's wording (2026-12-21).
+    printf '\033c' > "$system_screen"
     while :; do
-        printf '  Disk password: ' > "$system_screen"
+        printf 'device encrypted, pass: ' > "$system_screen"
         IFS= read -rs system_password < "$system_screen"
-        printf '\n  One moment...\n' > "$system_screen"
+        printf '\n' > "$system_screen"
         if printf '%s' "$system_password" | cryptsetup open --type luks --key-file=- "$1" system-data >/dev/null 2>&1; then
             unset system_password
             printf '\033c' > "$system_screen"
             return 0
         fi
-        printf '\n  That is not the password. Try again.\n\n' > "$system_screen"
+        printf 'wrong password\n' > "$system_screen"
     done
 }
 
