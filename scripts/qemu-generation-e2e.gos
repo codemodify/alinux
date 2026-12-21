@@ -5,9 +5,13 @@
 //
 //	scripts/gos.sh ../blinux/scripts/build-iso.gos --arch-date 2026-11-22
 //	scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
-//	    --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
+//	    --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12 [--encrypt] [--harden]
 //
-// Needs a local image with the guest agent, KVM (also nested, inside the machine),
+// --harden adds the hard cases afterwards (hardening, at the end of run):
+// hibernation and resume, wrong disk passwords, the power cut in each part of an
+// update, a full data partition, and more update rounds.
+//
+// Needs a local image with the guest agent, KVM,
 // OVMF, Go and what the packages build with. Only a newly made qcow2 file is the
 // machine's /dev/vda; no host folders or block devices are shared. The archive dates
 // must have different kernels, so that the update is a real one.
@@ -73,7 +77,8 @@ type options struct {
 	systemDate, updateDate                                time.Time
 	cpus                                                  int
 	bootTimeout, installTimeout, updateTimeout            time.Duration
-	encrypt, keep                                         bool
+	encrypt, keep, harden                                 bool
+	rounds                                                int
 }
 
 // object is a JSON object the machine's checks give.
@@ -130,6 +135,8 @@ type harness struct {
 	marker   string
 	password string
 	version  string
+	// wrongFirst is how many wrong disk passwords the next start gets before the right one.
+	wrongFirst int
 }
 
 func token() string {
@@ -282,7 +289,7 @@ func (h *harness) publishOwnPackages(step string, broken bool) {
 	archive := filepath.Join(h.out, "packages-"+step+".tar")
 	check(tarFolder(filepath.Join(h.layer, "build/repository"), archive))
 	check(h.vm.Upload(archive, "/tmp/alinux-e2e-packages.tar"))
-	h.guest([]string{"/bin/bash", "-c", "rm -f /system-data/repository/* && tar --no-same-owner -C /system-data/repository -xf /tmp/alinux-e2e-packages.tar && rm /tmp/alinux-e2e-packages.tar"}, nil, 2*time.Minute)
+	h.guest([]string{"/bin/bash", "-c", "rm -f /system-data/repository/* && tar --no-same-owner -C /system-data/repository -xf /tmp/alinux-e2e-packages.tar && rm /tmp/alinux-e2e-packages.tar && sync -f /system-data/repository"}, nil, 2*time.Minute)
 }
 
 // tarFolder puts the files of folder, by name, in a new tar archive.
@@ -349,11 +356,11 @@ func sha256File(path string) string {
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-// verified downloads a candidate's record and its check in the nested machine.
+// verified downloads a candidate's record and its check in a container.
 func (h *harness) verified(pending, prefix string) (object, object) {
 	h.download("/system-data/update/deployments/"+pending+".json", prefix+"candidate.json", false)
 	verify := "/system-data/update/operations/" + pending + "/verify/"
-	for _, name := range []string{"result.json", "qemu.log", "serial.log"} {
+	for _, name := range []string{"result.json", "container.log"} {
 		h.download(verify+name, prefix+"verification-"+name, false)
 	}
 	return h.readJSON(prefix + "candidate.json"), h.readJSON(prefix + "verification-result.json")
@@ -390,7 +397,6 @@ func (h *harness) run() {
 	first := h.installed("a", "first-boot.json")
 	h.checkPassword()
 	h.checkSlotSecrets("a")
-	h.guest([]string{"/bin/bash", "-c", "test -c /dev/kvm || { grep -oEm1 'vmx|svm' /proc/cpuinfo; lsmod | grep kvm; modprobe -v kvm_intel || modprobe -v kvm_amd; } >&2; test -c /dev/kvm"}, nil, 2*time.Minute)
 	before := h.snapshot("seed", "before-update.json")
 	h.mirror(h.o.updateDate)
 	h.publishOwnPackages("2", false)
@@ -407,7 +413,7 @@ func (h *harness) run() {
 	candidate, verification := h.verified(pending, "")
 	require(candidate["verified"] == true && candidate["physical_healthy"] != true && text(candidate, "slot") == "b", "the candidate bypassed the trial's health check")
 	require(text(candidate, "kernel") != text(first, "kernel"), "the archive dates gave the same kernel; choose dates on both sides of a kernel update")
-	require(verification["passed"] == true && text(verification, "deployment") == pending, "the local QEMU check does not match the scheduled system")
+	require(verification["passed"] == true && text(verification, "deployment") == pending, "the container check does not match the scheduled system")
 	r, err := h.vm.Execute([]string{"/usr/bin/system-update", "--yes"}, nil, time.Minute)
 	check(err)
 	check(os.WriteFile(filepath.Join(h.out, "second-core-refusal.log"), append(r.Stdout, r.Stderr...), 0o644))
@@ -481,7 +487,7 @@ func (h *harness) run() {
 	h.download(remote, "bad-update.log", false)
 	bad := h.snapshot("check", "after-bad-update.json")
 	require(r.Code != 0, "a system that fails its health check was accepted")
-	require(strings.Contains(h.logText("bad-update.log"), "local QEMU verification did not pass"), "the bad update failed for another reason")
+	require(strings.Contains(h.logText("bad-update.log"), "did not pass its check in a container"), "the bad update failed for another reason")
 	require(text(bad, "state", "pending") == "" && text(bad, "state", "confirmed") == pending && text(bad, "running", "deployment") == pending,
 		"the bad update changed what starts")
 
@@ -519,10 +525,148 @@ func (h *harness) run() {
 	fallbackFinal := h.installed(text(final, "slot"), "fallback-confirmed-default.json")
 	require(text(fallbackFinal, "deployment") == pending, "the fallback did not stay the default")
 	require(same(h.snapshot("check", "after-fallback-reboot.json")["persistent"], before["persistent"]), "the restart after the fallback lost persistent data")
-	h.writeJSON("result.json", object{"result": "passed", "first": first, "confirmed": final, "failed_candidate": failedPending, "fallback": fallbackFinal,
-		"scope": "offline install, update with VM check, automatic confirmation, going back and forward, bad update rejected in the VM, failed trial returned, persistent state"})
-	fmt.Println("PASS: installed, updated, went back and forward, rejected a bad update in the VM, recovered from a failed trial, kept credentials and data.")
+	if h.o.harden {
+		h.hardening(before)
+	}
+	h.writeJSON("result.json", object{"result": "passed", "hardened": h.o.harden, "first": first, "confirmed": final, "failed_candidate": failedPending, "fallback": fallbackFinal,
+		"scope": "offline install, update with a container check, automatic confirmation, going back and forward, bad update rejected in the container, failed trial returned, persistent state"})
+	fmt.Println("PASS: installed, updated, went back and forward, rejected a bad update in the container, recovered from a failed trial, kept credentials and data.")
 	fmt.Println("Artifacts:", h.out)
+}
+
+// saveSerial keeps the console's log of the start that just ended, as serial-NAME.log.
+func (h *harness) saveSerial(name string) {
+	if data, err := os.ReadFile(filepath.Join(h.out, "serial-disk.log")); err == nil {
+		check(os.WriteFile(filepath.Join(h.out, "serial-"+name+".log"), data, 0o640))
+	}
+}
+
+// waitOff waits for QEMU to end, as it does when the machine powers itself off.
+func (h *harness) waitOff(timeout time.Duration) {
+	deadline := time.Now().Add(timeout)
+	for h.vm.Running() && time.Now().Before(deadline) {
+		time.Sleep(time.Second)
+	}
+	require(!h.vm.Running(), "the machine did not power off")
+}
+
+// startAgain starts the machine from its disk after it stopped by itself or was cut.
+func (h *harness) startAgain() {
+	check(h.vm.Start(false))
+	check(h.vm.Wait(h.o.bootTimeout))
+	h.waitHealthy()
+}
+
+// operationPhase is the part of an update the machine's state says it is in.
+func (h *harness) operationPhase() string {
+	r, err := h.vm.Execute([]string{"/bin/bash", "-c", `grep -o '"phase": *"[^"]*"' /system-data/update/state.json | head -1 | cut -d'"' -f4`}, nil, 30*time.Second)
+	if err != nil || r.Code != 0 {
+		return ""
+	}
+	return strings.TrimSpace(string(r.Stdout))
+}
+
+// cutDuring starts an update and pulls the power after it has spent wait in part.
+func (h *harness) cutDuring(part string, wait time.Duration, name string) {
+	h.guest([]string{"systemd-run", "--unit=alinux-e2e-" + name, "--collect", "/usr/bin/system-update", "--yes"}, nil, time.Minute)
+	deadline := time.Now().Add(h.o.updateTimeout)
+	seen := ""
+	for time.Now().Before(deadline) {
+		if seen = h.operationPhase(); seen == part {
+			break
+		}
+		r, err := h.vm.Execute([]string{"systemctl", "is-active", "--quiet", "alinux-e2e-" + name}, nil, 30*time.Second)
+		require(err != nil || r.Code == 0 || h.operationPhase() == part, "the update ended (%s) before reaching %q", seen, part)
+		time.Sleep(500 * time.Millisecond)
+	}
+	require(seen == part, "the update never reached %q", part)
+	time.Sleep(wait)
+	at := h.operationPhase()
+	_, err := h.vm.QMP("quit", nil) // the power cord, not a shutdown
+	check(err)
+	h.waitOff(time.Minute)
+	fmt.Printf("alinux-generation-e2e: power cut while %q (the state said %q)\n", part, at)
+	h.saveSerial("before-cut-" + name)
+	h.startAgain()
+}
+
+// hardening runs the hard cases on a machine whose confirmed system is known good.
+func (h *harness) hardening(before object) {
+	start := h.snapshot("check", "hardening-start.json")
+	good := text(start, "state", "confirmed")
+	require(good != "" && text(start, "running", "deployment") == good, "the hard cases need the confirmed system running")
+	kept := func(name, what string) {
+		now := h.snapshot("check", name)
+		require(text(now, "running", "deployment") == good && text(now, "state", "confirmed") == good && text(now, "state", "pending") == "",
+			"%s changed what starts: %v", what, now["state"])
+		require(same(now["persistent"], before["persistent"]), "%s changed persistent identity or data", what)
+	}
+
+	h.note("hibernate-and-resume")
+	h.logged([]string{"/usr/bin/system-update", "disk", "hibernation", "on"}, "hibernation-on.log", nil, 10*time.Minute)
+	bootID := strings.TrimSpace(string(h.guest([]string{"cat", "/proc/sys/kernel/random/boot_id"}, nil, time.Minute)))
+	h.guest([]string{"/bin/bash", "-c", `printf '%s' "$1" > /dev/shm/alinux-e2e-hibernated`, "e2e", h.marker}, nil, time.Minute)
+	h.guest([]string{"systemctl", "hibernate", "--no-block"}, nil, time.Minute)
+	h.waitOff(5 * time.Minute)
+	h.saveSerial("before-hibernation")
+	check(h.vm.Start(false))
+	check(h.vm.Wait(h.o.bootTimeout))
+	require(strings.TrimSpace(string(h.guest([]string{"cat", "/proc/sys/kernel/random/boot_id"}, nil, time.Minute))) == bootID, "the machine started anew instead of resuming")
+	require(string(h.guest([]string{"cat", "/dev/shm/alinux-e2e-hibernated"}, nil, time.Minute)) == h.marker, "what was in memory did not come back")
+	kept("after-resume.json", "hibernation")
+	h.logged([]string{"/usr/bin/system-update", "disk", "hibernation", "off"}, "hibernation-off.log", nil, 10*time.Minute)
+
+	if h.o.encrypt {
+		h.note("wrong-disk-passwords-then-the-right-one")
+		h.wrongFirst = 2
+		h.bootDisk("before-wrong-passwords")
+		require(h.wrongFirst == 0, "the disk did not ask for its password")
+		kept("after-wrong-passwords.json", "wrong passwords")
+	}
+
+	h.publishOwnPackages("5", false)
+	for _, cut := range []struct {
+		part string
+		wait time.Duration
+	}{{"preparing", 20 * time.Second}, {"writing inactive core", 3 * time.Second}, {"checking in a container", 10 * time.Second}} {
+		name := strings.ReplaceAll(cut.part, " ", "-")
+		h.note("power-cut-while-" + name)
+		h.cutDuring(cut.part, cut.wait, name)
+		kept("after-cut-"+name+".json", "a power cut while "+cut.part)
+	}
+
+	h.note("update-after-power-cuts")
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "update-after-cuts.log", nil, h.o.updateTimeout)
+	pending := text(h.snapshot("check", "after-cuts-scheduled.json"), "state", "pending")
+	require(pending != "" && pending != good, "the update after the power cuts did not schedule a system")
+	h.bootDisk("after-cuts-scheduled")
+	good = pending
+	kept("after-cuts-confirmed.json", "the update after the power cuts")
+
+	h.note("full-data-partition")
+	h.guest([]string{"/bin/bash", "-c", `cd /system-data && fallocate -l "$(df -B1 --output=avail . | tail -1)" alinux-e2e-full 2>/dev/null
+i=0; while fallocate -l 16M alinux-e2e-full.$i 2>/dev/null; do i=$((i+1)); done
+dd if=/dev/zero of=alinux-e2e-full.last bs=64K 2>/dev/null; sync; df -h .`}, nil, 10*time.Minute)
+	r, err := h.vm.Execute([]string{"/bin/bash", "-c", `exec /usr/bin/system-update --yes >/tmp/alinux-e2e-full.log 2>&1`}, nil, h.o.updateTimeout)
+	check(err)
+	h.download("/tmp/alinux-e2e-full.log", "update-on-full-disk.log", true)
+	require(r.Code != 0, "an update was made on a full data partition")
+	h.bootDisk("full-data-partition")
+	h.guest([]string{"/bin/bash", "-c", `rm -f /system-data/alinux-e2e-full /system-data/alinux-e2e-full.* && sync`}, nil, 5*time.Minute)
+	kept("after-full-disk.json", "a full data partition")
+
+	for round := 1; round <= h.o.rounds; round++ {
+		step := fmt.Sprint(5 + round)
+		h.note("update-round-" + fmt.Sprint(round))
+		h.publishOwnPackages(step, false)
+		h.logged([]string{"/usr/bin/system-update", "--yes"}, "round-"+fmt.Sprint(round)+".log", nil, h.o.updateTimeout)
+		pending := text(h.snapshot("check", "round-"+fmt.Sprint(round)+"-scheduled.json"), "state", "pending")
+		require(pending != "" && pending != good, "round %d scheduled nothing", round)
+		h.bootDisk("round-" + fmt.Sprint(round))
+		good = pending
+		kept("round-"+fmt.Sprint(round)+".json", "update round "+fmt.Sprint(round))
+		h.checkPassword()
+	}
 }
 
 func main() {
@@ -536,7 +680,7 @@ func main() {
 	flag.StringVar(&o.packages, "packages", "", "the folder of packages it was built with")
 	flag.StringVar(&o.layer, "layer", "", "the layer whose scripts/build-packages made the image, such as ../blinux; alinux by default")
 	flag.StringVar(&o.user, "user", "alinux-test", "the account to make")
-	flag.StringVar(&o.ram, "ram", "12G", "")
+	flag.StringVar(&o.ram, "ram", "8G", "")
 	flag.IntVar(&o.cpus, "cpus", 4, "")
 	flag.StringVar(&o.diskSize, "disk-size", "64G", "")
 	flag.DurationVar(&o.bootTimeout, "boot-timeout", 10*time.Minute, "")
@@ -544,6 +688,8 @@ func main() {
 	flag.DurationVar(&o.updateTimeout, "update-timeout", 2*time.Hour, "")
 	flag.BoolVar(&o.encrypt, "encrypt", false, "install with an encrypted disk, and type its password at each start")
 	flag.BoolVar(&o.keep, "keep", false, "leave the machine running, also after a failure")
+	flag.BoolVar(&o.harden, "harden", false, "then the hard cases: power cuts in each part of an update, a full data partition, wrong disk passwords, hibernation, more update rounds")
+	flag.IntVar(&o.rounds, "rounds", 3, "with --harden, the update rounds at the end")
 	flag.Parse()
 
 	usage := func(problem string) {
@@ -598,7 +744,13 @@ func main() {
 	h := &harness{o: o, root: root, out: machine.Out, layer: layer, vm: machine, phase: "setup",
 		marker: token(), password: token(), version: "0.1." + strings.TrimSpace(string(count))}
 	if o.encrypt {
-		machine.OnPassword = func() { machine.Type(h.password + "\n") }
+		machine.OnPassword = func() {
+			for ; h.wrongFirst > 0; h.wrongFirst-- {
+				machine.Type(token() + "\n")
+				time.Sleep(10 * time.Second)
+			}
+			machine.Type(h.password + "\n")
+		}
 	}
 
 	finish := func() {

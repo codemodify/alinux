@@ -59,7 +59,7 @@ scripts/gos.sh scripts/build-iso.gos       # build/out/*.iso, from current Arch
 ```
 
 The VM tests install an older Arch and update it, so their images use a past date.
-They are moving to Go Script (`*.gos`): run them with [gos](https://github.com/codemodify/gos)
+They are written in Go Script (`*.gos`): run them with [gos](https://github.com/codemodify/gos)
 at 85adf96 or later, which imports the machine helper, tests/vm, from this folder.
 alinux's own layout, in a 4G machine:
 
@@ -69,8 +69,8 @@ scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple --up
 ```
 
 The two-copy layout, with a blinux image (`scripts/gos.sh ../blinux/scripts/build-iso.gos --arch-date
-2026-11-22`, output in blinux's build/out). Its machine takes 12G of memory (and runs
-another inside it): give the command at least 14G.
+2026-11-22`, output in blinux's build/out). Its machine takes 8G of memory (the update is checked
+in a container, not a machine): give the command at least 10G. `--encrypt --harden` adds the hard cases.
 
 ```sh
 scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
