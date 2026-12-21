@@ -667,6 +667,37 @@ dd if=/dev/zero of=alinux-e2e-full.last bs=64K 2>/dev/null; sync; df -h .`}, nil
 		kept("round-"+fmt.Sprint(round)+".json", "update round "+fmt.Sprint(round))
 		h.checkPassword()
 	}
+
+	h.note("power-cut-while-a-trial-starts")
+	h.publishOwnPackages(fmt.Sprint(6+h.o.rounds), false)
+	h.logged([]string{"/usr/bin/system-update", "--yes"}, "before-trial-cut.log", nil, h.o.updateTimeout)
+	trial := text(h.snapshot("check", "trial-cut-scheduled.json"), "state", "pending")
+	require(trial != "" && trial != good, "no trial was scheduled")
+	check(h.vm.Stop())
+	h.saveSerial("before-trial-cut")
+	check(h.vm.Start(false))
+	serial := filepath.Join(h.out, "serial-disk.log")
+	deadline := time.Now().Add(h.o.bootTimeout)
+	for time.Now().Before(deadline) {
+		h.vm.Unlock()
+		if data, _ := os.ReadFile(serial); strings.Contains(string(data), "Bound the duration of a trial boot") {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	_, err = h.vm.QMP("quit", nil) // early in the trial, before the health check confirms it
+	check(err)
+	h.waitOff(time.Minute)
+	h.saveSerial("trial-cut")
+	h.startAgain()
+	now := h.snapshot("check", "after-trial-cut.json")
+	running := text(now, "running", "deployment")
+	require(running == good || running == trial, "after the cut, another system started: %s", running)
+	require(text(now, "state", "confirmed") == running, "what runs is not what is confirmed: %v", now["state"])
+	require(same(now["persistent"], before["persistent"]), "a power cut during the trial changed persistent identity or data")
+	fmt.Println("alinux-generation-e2e: after the cut the machine runs the", map[bool]string{true: "trial, confirmed", false: "known good system"}[running == trial])
+	h.bootDisk("after-trial-cut")
+	require(text(h.snapshot("check", "after-trial-cut-restart.json"), "running", "deployment") == running, "the system after the cut did not stay the default")
 }
 
 func main() {
