@@ -33,15 +33,14 @@ func TestLayerParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []progressPart{
-		{"alinux", "Base system (alinux)", 3},
-		{"blinux", "Safe updates and sandboxes (blinux)", 3},
+		{"alinux", "Base system (alinux)", 4}, // with this machine's driver
+		{"blinux", "Sandboxes (blinux)", 3},
 		{"clinux", "Desktop (clinux)", 2},
-		{"drivers", "Drivers for this machine", 1},
 	}
 	if !reflect.DeepEqual(parts, want) {
 		t.Fatalf("parts %+v", parts)
 	}
-	if owner["glibc"] != "alinux" || owner["mesa"] != "clinux" || owner["intel-ucode"] != "drivers" {
+	if owner["glibc"] != "alinux" || owner["mesa"] != "clinux" || owner["intel-ucode"] != "alinux" {
 		t.Fatal(owner)
 	}
 	// alinux alone, without drivers found.

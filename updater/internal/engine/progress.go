@@ -15,9 +15,11 @@ import (
 // --progress-fd, system-install writes one JSON object a line to that file, and the
 // log stays as it was. installer/install reads them; the two must agree.
 //
-//	{"steps":[{"id":"disk","title":"Prepare the disk","weight":3},...]}  the plan
+//	{"steps":[{"id":"disk","title":"Prepare disk","weight":3},{"id":"os","title":"Install OS"},
+//	          {"id":"packages","title":"Verify + unpack packages","weight":37,"parent":"os"},...]}
+//	                                                    the plan
 //	{"step":"disk"}                                     a step begins; the one before is done
-//	{"step":"unpack","done":12,"total":334,"item":"glibc"}   how far a step is
+//	{"step":"packages","done":12,"total":334,"item":"glibc"}   how far a step is
 //	{"step":"system","parts":[{"id":"alinux","title":"Base system (alinux)","total":172},...]}
 //	{"step":"system","part":"alinux","done":12,"total":172,"item":"glibc"}
 //
@@ -34,8 +36,9 @@ type progressEvent struct {
 
 type progressStep struct {
 	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Weight int    `json:"weight"`
+	Title  string `json:"title,omitempty"`
+	Weight int    `json:"weight,omitempty"`
+	Parent string `json:"parent,omitempty"`
 }
 
 type progressPart struct {
@@ -44,14 +47,17 @@ type progressPart struct {
 	Total int    `json:"total"`
 }
 
-// installSteps are a fresh installation's, weighted by the time each one takes.
+// installSteps are a fresh installation's, weighted by the time each one takes. A
+// step with a parent is shown under it; "system" has no line of its own, only its
+// parts, one for each layer (see layerParts). "done" is ticked when it ends well.
 var installSteps = []progressStep{
-	{"disk", "Prepare the disk", 3},
-	{"check", "Check the packages", 7},
-	{"unpack", "Unpack the packages", 30},
-	{"system", "Install the system", 50},
-	{"account", "Set up your account", 2},
-	{"start", "Make it start", 8},
+	{ID: "disk", Title: "Prepare disk", Weight: 3},
+	{ID: "os", Title: "Install OS"},
+	{ID: "packages", Title: "Verify + unpack packages", Weight: 37, Parent: "os"},
+	{ID: "system", Weight: 50, Parent: "os"},
+	{ID: "account", Title: "Set up account", Weight: 2, Parent: "os"},
+	{ID: "boot", Title: "Set up boot", Weight: 8, Parent: "os"},
+	{ID: "done", Title: "Done"},
 }
 
 // reporter writes the events; without --progress-fd it writes nothing.
@@ -172,23 +178,23 @@ func (p *pacmanWatch) Write(b []byte) (int, error) {
 }
 
 // layerParts are the parts a system is made of, each with the packages it adds to
-// the ones before: alinux, then blinux, then the spinoff, then this machine's drivers.
-// Every package that is installed belongs to one part; the drivers' part takes what
-// the others do not name.
+// the ones before: alinux, then blinux, then the spinoff. This machine's drivers count
+// with alinux's base system. Every package that is installed belongs to one part.
 func layerParts(distro Distro, resolve func(seeds []string) ([]string, error), hardware []string) ([]progressPart, map[string]string, error) {
-	type layer struct{ id, title, seed string }
+	type layer struct{ id, title string }
 	var chain []layer
 	for p := distro.Parent; p != ""; p = layers[p] {
-		chain = append([]layer{{p, layerTitle(p), p}}, chain...)
+		chain = append([]layer{{p, layerTitle(p)}}, chain...)
 	}
-	chain = append(chain, layer{distro.ID, layerTitle(distro.ID), distro.ID})
+	title := layerTitle(distro.ID)
 	if distro.Summary != "" {
-		chain[len(chain)-1].title = distro.Summary + " (" + distro.Name + ")"
+		title = distro.Summary + " (" + distro.Name + ")"
 	}
+	chain = append(chain, layer{distro.ID, title})
 	owner := map[string]string{}
 	var parts []progressPart
 	var seeds []string
-	add := func(id, title string, names []string) {
+	add := func(id string, names []string) int {
 		n := 0
 		for _, name := range names {
 			if _, ok := owner[name]; !ok {
@@ -196,24 +202,24 @@ func layerParts(distro Distro, resolve func(seeds []string) ([]string, error), h
 				n++
 			}
 		}
-		if n > 0 {
-			parts = append(parts, progressPart{id, title, n})
-		}
+		return n
 	}
 	for _, l := range chain {
-		seeds = append(seeds, l.seed)
+		seeds = append(seeds, l.id)
 		names, err := resolve(seeds)
 		if err != nil {
 			return nil, nil, err
 		}
-		add(l.id, l.title, names)
+		if n := add(l.id, names); n > 0 {
+			parts = append(parts, progressPart{l.id, l.title, n})
+		}
 	}
-	if len(hardware) > 0 {
+	if len(hardware) > 0 && len(parts) > 0 {
 		names, err := resolve(append(seeds, hardware...))
 		if err != nil {
 			return nil, nil, err
 		}
-		add("drivers", "Drivers for this machine", names)
+		parts[0].Total += add(parts[0].ID, names)
 	}
 	return parts, owner, nil
 }
@@ -223,7 +229,7 @@ func layerTitle(id string) string {
 	case "alinux":
 		return "Base system (alinux)"
 	case "blinux":
-		return "Safe updates and sandboxes (blinux)"
+		return "Sandboxes (blinux)"
 	}
 	return id
 }

@@ -134,8 +134,8 @@ func (w *window) install(v settings.Values) {
 				dialog.OnCancel(dialog.Close)
 				showDetails()
 				where := ""
-				if failed != nil {
-					where = " at \"" + failed.Title + "\""
+				if failed != "" {
+					where = " at \"" + failed + "\""
 				}
 				widgets.Alert(w.app, "The installation stopped", "It stopped"+where+". The details behind this window say why. Nothing starts from the disk yet; you can try again.", nil)
 				return

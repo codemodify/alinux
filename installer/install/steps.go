@@ -15,6 +15,7 @@ type Event struct {
 		ID     string `json:"id"`
 		Title  string `json:"title"`
 		Weight int    `json:"weight"`
+		Parent string `json:"parent"`
 	} `json:"steps,omitempty"`
 	Step  string `json:"step,omitempty"`
 	Parts []struct {
@@ -58,7 +59,10 @@ type Steps struct {
 
 // Step is one step of the installation.
 type Step struct {
+	// A step without a title shows only its parts; one with a Parent is shown under
+	// that step, whose own state comes from the steps under it.
 	ID, Title   string
+	Parent      string
 	Weight      int
 	State       State
 	Done, Total int
@@ -81,7 +85,7 @@ func (s *Steps) Apply(e Event, now time.Time) {
 	if len(e.Steps) > 0 {
 		s.List = nil
 		for _, p := range e.Steps {
-			s.List = append(s.List, &Step{ID: p.ID, Title: p.Title, Weight: max(p.Weight, 1)})
+			s.List = append(s.List, &Step{ID: p.ID, Title: p.Title, Weight: p.Weight, Parent: p.Parent})
 		}
 		return
 	}
@@ -95,7 +99,9 @@ func (s *Steps) Apply(e Event, now time.Time) {
 			if before == step {
 				break
 			}
-			before.finish()
+			if !s.group(before) {
+				before.finish()
+			}
 		}
 		step.State = Running
 	}
@@ -121,6 +127,46 @@ func (s *Steps) Apply(e Event, now time.Time) {
 	} else if e.Total > 0 {
 		step.Done, step.Total, step.Item = e.Done, e.Total, e.Item
 	}
+}
+
+// group tells whether other steps are under step.
+func (s *Steps) group(step *Step) bool {
+	for _, other := range s.List {
+		if other.Parent == step.ID {
+			return true
+		}
+	}
+	return false
+}
+
+// state is a step's, or for a group the one its steps add up to.
+func (s *Steps) state(step *Step) State {
+	if !s.group(step) {
+		return step.State
+	}
+	all, done, started := 0, 0, false
+	for _, other := range s.List {
+		if other.Parent != step.ID {
+			continue
+		}
+		all++
+		switch other.State {
+		case Failed:
+			return Failed
+		case Done:
+			done++
+			started = true
+		case Running:
+			started = true
+		}
+	}
+	switch {
+	case done == all:
+		return Done
+	case started:
+		return Running
+	}
+	return Waiting
 }
 
 func (s *Steps) find(id string) *Step {
@@ -149,20 +195,27 @@ func (s *Steps) Finish() {
 	}
 }
 
-// Fail marks the running step failed and returns it, or nil.
-func (s *Steps) Fail() *Step {
+// Fail marks the running step failed, and its running part, and names it: the
+// part's title for a step that has none of its own. It is "" when no step ran.
+func (s *Steps) Fail() string {
 	for _, step := range s.List {
-		if step.State == Running {
-			step.State = Failed
-			for _, p := range step.Parts {
-				if p.State == Running {
-					p.State = Failed
-				}
-			}
-			return step
+		if step.State != Running || s.group(step) {
+			continue
 		}
+		step.State = Failed
+		name := step.Title
+		for _, p := range step.Parts {
+			if p.State == Running || (name == "" && p.State == Waiting) {
+				p.State = Failed
+				if name == "" {
+					name = p.Title
+				}
+				break
+			}
+		}
+		return name
 	}
-	return nil
+	return ""
 }
 
 // Fraction is how much of the whole is done, from 0 to 1, by the steps' weights.
@@ -221,24 +274,39 @@ type Row struct {
 	Count  string // "84 of 334", or ""
 }
 
-// Rows are the lines to show, in order: each step, the running step's item, and
-// the parts under the step that has them.
+// Rows are the lines to show, in order: each step, under its group; the parts of a
+// step without a title in its place; and the running step's item, when it has one.
 func (s *Steps) Rows() []Row {
 	var rows []Row
 	for _, step := range s.List {
-		r := Row{State: step.State, Title: step.Title}
-		if step.Total > 0 && step.State != Waiting {
-			r.Count = fmt.Sprintf("%d of %d", step.Done, step.Total)
+		indent := 0
+		if step.Parent != "" {
+			indent = 1
 		}
-		rows = append(rows, r)
+		if step.Title == "" {
+			for _, p := range step.Parts {
+				rows = append(rows, Row{Indent: indent, State: p.State, Title: p.Title, Count: count(p.State, p.Done, p.Total)})
+			}
+			continue
+		}
+		state := s.state(step)
+		rows = append(rows, Row{Indent: indent, State: state, Title: step.Title, Count: count(state, step.Done, step.Total)})
 		for _, p := range step.Parts {
-			rows = append(rows, Row{Indent: 1, State: p.State, Title: p.Title, Count: fmt.Sprintf("%d of %d", p.Done, p.Total)})
+			rows = append(rows, Row{Indent: indent + 1, State: p.State, Title: p.Title, Count: count(p.State, p.Done, p.Total)})
 		}
-		if step.State == Running && step.Item != "" && len(step.Parts) == 0 {
-			rows = append(rows, Row{Indent: 1, State: Running, Title: step.Item})
+		if state == Running && step.Item != "" && len(step.Parts) == 0 {
+			rows = append(rows, Row{Indent: indent + 1, State: Running, Title: step.Item})
 		}
 	}
 	return rows
+}
+
+// count is "12 of 334" once a step with a total begins.
+func count(state State, done, total int) string {
+	if total == 0 || state == Waiting {
+		return ""
+	}
+	return fmt.Sprintf("%d of %d", done, total)
 }
 
 // RowsText lays rows out as lines of width cells, the counts on the right.

@@ -333,14 +333,13 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if err := assemblySpace(root, archives); err != nil {
 		return err
 	}
-	progress.step("unpack")
 	for i, archive := range archives {
-		progress.count("unpack", i, len(archives), archiveName(archive))
+		progress.count("packages", i, len(archives), archiveName(archive))
 		if err := run("bsdtar", "-xpf", archive, "-C", root, "--exclude=.PKGINFO", "--exclude=.BUILDINFO", "--exclude=.MTREE", "--exclude=.INSTALL"); err != nil {
 			return err
 		}
 	}
-	progress.count("unpack", len(archives), len(archives), "")
+	progress.count("packages", len(archives), len(archives), "")
 	if preserveAccounts {
 		accountSource := "/etc"
 		if exists(filepath.Join(work, "accounts")) {

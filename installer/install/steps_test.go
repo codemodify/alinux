@@ -42,7 +42,7 @@ func TestSteps(t *testing.T) {
 	if s.List[1].State != Done || s.List[2].Done != 4 || s.List[2].Parts[0].State != Done {
 		t.Fatalf("%+v", s.List[2])
 	}
-	if s.Fail() != s.List[2] || s.List[2].Parts[1].State != Waiting {
+	if s.Fail() != "Install the system" || s.List[2].Parts[1].State != Waiting {
 		t.Fatal("the failed step")
 	}
 	if f := s.Fraction(); f != 0.5+0.5*0.8 {
@@ -54,5 +54,41 @@ func TestSteps(t *testing.T) {
 	s.Finish()
 	if s.Fraction() != 1 {
 		t.Fatal("finished but not whole")
+	}
+}
+
+func TestGroups(t *testing.T) {
+	var s Steps
+	for _, line := range []string{
+		`{"steps":[{"id":"disk","title":"Prepare disk","weight":10},{"id":"os","title":"Install OS"},{"id":"packages","title":"Verify + unpack packages","weight":40,"parent":"os"},{"id":"system","weight":50,"parent":"os"},{"id":"done","title":"Done"}]}`,
+		`{"step":"disk"}`,
+		`{"step":"packages","done":1,"total":2,"item":"glibc"}`,
+		`{"step":"system","parts":[{"id":"alinux","title":"Base system (alinux)","total":2},{"id":"clinux","title":"Desktop (clinux)","total":1}]}`,
+	} {
+		e, _ := ParseEvent([]byte(line))
+		s.Apply(e, time.Now())
+	}
+	want := []string{
+		" ✓ Prepare disk",
+		" › Install OS",
+		"     ✓ Verify + unpack packages             2 of 2",
+		"     · Base system (alinux)",
+		"     · Desktop (clinux)",
+		" · Done",
+	}
+	if got := RowsText(s.Rows(), 50); got != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+	e, _ := ParseEvent([]byte(`{"step":"system","part":"alinux","done":1,"total":2,"item":"bash"}`))
+	s.Apply(e, time.Now())
+	if name := s.Fail(); name != "Base system (alinux)" {
+		t.Fatalf("failed at %q", name)
+	}
+	if rows := s.Rows(); rows[1].State != Failed || rows[3].State != Failed || rows[4].State != Waiting {
+		t.Fatalf("%+v", rows)
+	}
+	s.Finish()
+	if rows := s.Rows(); rows[1].State != Done || rows[5].State != Done || s.Fraction() != 1 {
+		t.Fatalf("%+v", rows)
 	}
 }

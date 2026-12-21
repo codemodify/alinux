@@ -27,9 +27,10 @@ func (*fake) Choices() (install.Choices, error) {
 func (f *fake) Keyboard(l string) error { f.layout = l; return nil }
 func (f *fake) Install(_ context.Context, v settings.Values, output func(string), event func(install.Event)) error {
 	for _, line := range []string{
-		`{"steps":[{"id":"disk","title":"Prepare the disk","weight":3},{"id":"system","title":"Install the system","weight":90},{"id":"start","title":"Make it start","weight":7}]}`,
+		`{"steps":[{"id":"disk","title":"Prepare disk","weight":3},{"id":"os","title":"Install OS"},{"id":"packages","title":"Verify + unpack packages","weight":37,"parent":"os"},{"id":"system","weight":50,"parent":"os"},{"id":"account","title":"Set up account","weight":2,"parent":"os"},{"id":"boot","title":"Set up boot","weight":8,"parent":"os"},{"id":"done","title":"Done"}]}`,
 		`{"step":"disk"}`,
-		`{"step":"system","parts":[{"id":"alinux","title":"Base system (alinux)","total":2},{"id":"drivers","title":"Drivers for this machine","total":1}]}`,
+		`{"step":"packages","done":3,"total":3,"item":"glibc"}`,
+		`{"step":"system","parts":[{"id":"alinux","title":"Base system (alinux)","total":2},{"id":"blinux","title":"Sandboxes (blinux)","total":1}]}`,
 		`{"step":"system","part":"alinux","done":2,"total":2,"item":"glibc"}`,
 	} {
 		e, _ := install.ParseEvent([]byte(line))
@@ -117,15 +118,17 @@ func TestFailure(t *testing.T) {
 	d := fill(t, f)
 	d.Press("tab", "enter")
 	see(t, d, "you can try again")
-	see(t, d, "at \"Install the system\"")
+	see(t, d, "at \"Sandboxes (blinux)\"")
 	// The log opens by itself, behind the message.
 	d.Press("enter")
 	see(t, d, "Writing inode tables: done")
 	d.Press("escape") // closes the details
-	see(t, d, "× Install the system")
+	see(t, d, "× Install OS")
+	see(t, d, "✓ Verify + unpack packages")
 	see(t, d, "✓ Base system (alinux)")
-	see(t, d, "· Drivers for this machine")
-	see(t, d, "✓ Prepare the disk")
+	see(t, d, "× Sandboxes (blinux)")
+	see(t, d, "· Set up boot")
+	see(t, d, "✓ Prepare disk")
 	t.Log("\n" + d.Screen())
 	if f.restarted {
 		t.Fatal("restarted")

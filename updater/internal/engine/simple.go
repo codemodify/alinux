@@ -95,7 +95,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	fmt.Println("Installing", distro.Name+"; logs:", work)
 	// The image carries every driver; the system gets its own machine's.
 	const offline = "/usr/share/system-update/offline-install"
-	progress.step("check")
+	progress.step("packages")
 	hardware, err := detectHardware(installedOwners)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Warning: some drivers were not found:", err)
@@ -199,7 +199,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err = copyFile(filepath.Join(root, "usr/lib/modules", kernel, "vmlinuz"), filepath.Join(boot, "vmlinuz-linux")); err != nil {
 		return err
 	}
-	progress.step("start")
+	progress.step("boot")
 	if err = os.MkdirAll(filepath.Join(boot, "EFI/Linux"), 0755); err != nil {
 		return err
 	}

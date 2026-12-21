@@ -169,7 +169,7 @@ func install(args []string) error {
 	fmt.Println("Authenticated package cache:", cache)
 	// The image carries every driver; the system gets its own machine's.
 	const offline = "/usr/share/system-update/offline-install"
-	progress.step("check")
+	progress.step("packages")
 	hardware, err := detectHardware(installedOwners)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Warning: some drivers were not found:", err)
@@ -238,7 +238,7 @@ func install(args []string) error {
 	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "system-data/srv")); err != nil {
 		return err
 	}
-	progress.step("start")
+	progress.step("boot")
 	if err = run("bootctl", "--esp-path="+filepath.Join(root, "boot"), "--no-variables", "install"); err != nil {
 		return err
 	}
