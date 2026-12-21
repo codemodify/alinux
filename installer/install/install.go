@@ -232,6 +232,12 @@ func (l Live) Keyboard(layout string) error {
 	return l.SetKeyboard(layout)
 }
 
+// writer hands output what a command writes, as it comes: the progress dialog makes
+// the lines.
+type writer func(string)
+
+func (w writer) Write(b []byte) (int, error) { w(string(b)); return len(b), nil }
+
 // Arguments are system-install's for the answers; the password goes on its input.
 func Arguments(v settings.Values) []string {
 	args := []string{"--disk", v["disk"], "--user", v["user"], "--hostname", v["hostname"],
@@ -245,9 +251,8 @@ func Arguments(v settings.Values) []string {
 func (Live) Install(ctx context.Context, v settings.Values, output func(string)) error {
 	c := exec.CommandContext(ctx, "system-install", Arguments(v)...)
 	c.Stdin = io.MultiReader(strings.NewReader(v["password"]), strings.NewReader("\n"))
-	out := &shownLines{output: output}
-	defer out.Close()
-	c.Stdout, c.Stderr = out, out
+	c.Stdout = writer(output)
+	c.Stderr = c.Stdout
 	return c.Run()
 }
 

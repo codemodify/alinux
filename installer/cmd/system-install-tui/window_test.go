@@ -26,7 +26,9 @@ func (*fake) Choices() (install.Choices, error) {
 }
 func (f *fake) Keyboard(l string) error { f.layout = l; return nil }
 func (f *fake) Install(_ context.Context, v settings.Values, output func(string)) error {
-	output("formatting\n")
+	// As mkfs writes it: in pieces, stepping back over its counter.
+	output("Writing inode tables:   0/444\b\b\b\b\b\b\b")
+	output("       \b\b\b\b\b\b\bdone\n")
 	f.installed = v
 	if f.fail {
 		return errors.New("disk error")
@@ -87,6 +89,7 @@ func TestInstall(t *testing.T) {
 	d.Press("ctrl+s")
 	see(t, d, "Erase this disk?")
 	d.Press("tab", "enter")
+	see(t, d, "Writing inode tables: done")
 	see(t, d, "Restart now")
 	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] != settings.Off { // alinux does not encrypt
 		t.Fatal(f.installed, f.layout)

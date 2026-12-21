@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/codemodify/alinux/system-config/settings"
@@ -84,28 +83,5 @@ func TestReading(t *testing.T) {
 	args := Arguments(settings.Values{"disk": "/dev/vda", "user": "ann", "encrypt": settings.On, "password": "never on the command line"})
 	if !slices.Contains(args, "--encrypt") || slices.Contains(args, "never on the command line") || !slices.Contains(args, "--password-stdin") {
 		t.Fatal(args)
-	}
-}
-
-func TestShownLikeATerminal(t *testing.T) {
-	for in, want := range map[string]string{
-		"Allocating group tables:   0/444\b\b\b\b\b\b\b       \b\b\b\b\b\b\bdone": "Allocating group tables: done",
-		"50%\r100%":    "100%",
-		"a\x1b[0;1mb":  "ab",
-		"plain":        "plain",
-		"\b\bat start": "at start",
-		"tab\there   ": "tab     here",
-	} {
-		if got := shown(in); got != want {
-			t.Errorf("shown(%q) = %q, want %q", in, got, want)
-		}
-	}
-	var got []string
-	l := &shownLines{output: func(s string) { got = append(got, s) }}
-	l.Write([]byte("one\ntw"))
-	l.Write([]byte("o\nthree"))
-	l.Close()
-	if strings.Join(got, "|") != "one|two|three" {
-		t.Errorf("shownLines gave %q", got)
 	}
 }
