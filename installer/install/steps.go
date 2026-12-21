@@ -97,7 +97,8 @@ func (s *Steps) Apply(e Event, now time.Time) {
 	if step == nil {
 		return
 	}
-	if step.State == Waiting {
+	// Naming a step's parts is said before the step begins, and does not begin it.
+	if step.State == Waiting && len(e.Parts) == 0 {
 		// A step begins: the ones before it are done.
 		for _, before := range s.List {
 			if before == step {

@@ -71,13 +71,22 @@ func TestGroups(t *testing.T) {
 	want := []string{
 		" √ Prepare disk",
 		" › Install OS",
-		"     √ Verify + unpack packages             2 of 2",
+		"     › Verify + unpack packages             1 of 2",
+		"         › glibc",
 		"     · Base system (alinux)",
 		"     · Desktop (clinux)",
 		" · Done",
 	}
 	if got := RowsText(s.Rows(), 50); got != strings.Join(want, "\n") {
 		t.Fatalf("got\n%s\nwant\n%s", got, strings.Join(want, "\n"))
+	}
+	// The parts are named while the packages are still being unpacked.
+	for _, line := range []string{`{"step":"packages","done":2,"total":3,"item":"mesa"}`} {
+		e, _ := ParseEvent([]byte(line))
+		s.Apply(e, time.Now())
+	}
+	if rows := s.Rows(); rows[2].State != Running {
+		t.Fatalf("unpacking shows as %v while it goes on", rows[2].State)
 	}
 	e, _ := ParseEvent([]byte(`{"step":"system","part":"alinux","done":1,"total":2,"item":"bash"}`))
 	s.Apply(e, time.Now())
