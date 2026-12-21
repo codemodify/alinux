@@ -18,7 +18,7 @@ func TestShownLikeATerminal(t *testing.T) {
 			t.Errorf("shown(%q) = %q, want %q", in, got, want)
 		}
 	}
-	p := &Progress{}
+	p := &Log{}
 	var got []string
 	for _, chunk := range []string{"one\ntw", "o\n", "50%\r100%\nthree"} {
 		got = append(got, p.take(chunk)...)

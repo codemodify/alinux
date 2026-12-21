@@ -249,3 +249,43 @@ func offlineSelection(work, source string, seeds []string) (map[string]bool, err
 	}
 	return keep, nil
 }
+
+// offlineNames are the names of the packages seeds need, from the plan
+// offlineSelection made in work; seeds the image does not carry are left out.
+func offlineNames(work string, seeds []string) ([]string, error) {
+	dir := filepath.Join(work, "offline-plan")
+	base := []string{"--config", filepath.Join(dir, "pacman.conf"), "--root", filepath.Join(dir, "root"), "--dbpath", filepath.Join(dir, "db"), "--logfile", filepath.Join(dir, "log"), "--noconfirm"}
+	out, err := exec.Command("pacman", append(base, "-Slq", "offline")...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("the image's package list: %w", err)
+	}
+	carried := strings.Fields(string(out))
+	var wanted []string
+	for _, p := range seeds {
+		if slices.Contains(carried, p) {
+			wanted = append(wanted, p)
+		}
+	}
+	if len(wanted) == 0 {
+		return nil, nil
+	}
+	out, err = exec.Command("pacman", append(append(base, "-Sp", "--print-format", "%n"), wanted...)...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("resolving the image's packages: %w", err)
+	}
+	return strings.Fields(string(out)), nil
+}
+
+// planParts reports the parts the installation is made of. Only the screen needs
+// them: a failure here costs the parts, never the installation.
+func planParts(distro Distro, work string, hardware []string) {
+	if !progress.on() {
+		return
+	}
+	parts, owner, err := layerParts(distro, func(seeds []string) ([]string, error) { return offlineNames(work, seeds) }, hardware)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Warning: the installation's parts are not shown:", err)
+		return
+	}
+	progress.parts(parts, owner)
+}

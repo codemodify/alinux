@@ -31,7 +31,11 @@ func install(args []string) error {
 	encrypt := fs.Bool("encrypt", false, "encrypt files and settings; the disk password begins as the account's")
 	passwordStdin := fs.Bool("password-stdin", false, "read account password from stdin")
 	yes := fs.Bool("yes", false, "explicitly authorize erasing the selected disk")
+	progressFD := fs.Int("progress-fd", 0, "write the installation's steps to this open file descriptor, one JSON object a line")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := openProgress(*progressFD); err != nil {
 		return err
 	}
 	if *disk == "" || !*yes {
@@ -90,6 +94,7 @@ func install(args []string) error {
 	if size < distro.minimumDisk() {
 		return fmt.Errorf("%s needs a disk of at least %d GiB", distro.Name, distro.minimumDisk()>>30)
 	}
+	progress.step("disk")
 	fmt.Println("Erasing explicitly selected installation disk:", diskPath)
 	if err = run("sgdisk", "--zap-all", diskPath); err != nil {
 		return err
@@ -164,6 +169,7 @@ func install(args []string) error {
 	fmt.Println("Authenticated package cache:", cache)
 	// The image carries every driver; the system gets its own machine's.
 	const offline = "/usr/share/system-update/offline-install"
+	progress.step("check")
 	hardware, err := detectHardware(installedOwners)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Warning: some drivers were not found:", err)
@@ -172,6 +178,7 @@ func install(args []string) error {
 	if err != nil {
 		return err
 	}
+	planParts(distro, work, hardware)
 	archives, err := acquireOffline(work, cache, offline, keep)
 	if err != nil {
 		return err
@@ -188,6 +195,7 @@ func install(args []string) error {
 	if err = checkOwnPrograms(root); err != nil {
 		return err
 	}
+	progress.step("account")
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", *user); err != nil {
 		return err
 	}
@@ -230,6 +238,7 @@ func install(args []string) error {
 	if err = copyTree(filepath.Join(root, "srv"), filepath.Join(root, "system-data/srv")); err != nil {
 		return err
 	}
+	progress.step("start")
 	if err = run("bootctl", "--esp-path="+filepath.Join(root, "boot"), "--no-variables", "install"); err != nil {
 		return err
 	}

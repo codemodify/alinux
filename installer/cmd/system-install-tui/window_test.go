@@ -25,7 +25,16 @@ func (*fake) Choices() (install.Choices, error) {
 		Languages: settings.Options("C.UTF-8", "en_US.UTF-8"), Zones: settings.Options("Europe/Paris", "UTC")}, nil
 }
 func (f *fake) Keyboard(l string) error { f.layout = l; return nil }
-func (f *fake) Install(_ context.Context, v settings.Values, output func(string)) error {
+func (f *fake) Install(_ context.Context, v settings.Values, output func(string), event func(install.Event)) error {
+	for _, line := range []string{
+		`{"steps":[{"id":"disk","title":"Prepare the disk","weight":3},{"id":"system","title":"Install the system","weight":90},{"id":"start","title":"Make it start","weight":7}]}`,
+		`{"step":"disk"}`,
+		`{"step":"system","parts":[{"id":"alinux","title":"Base system (alinux)","total":2},{"id":"drivers","title":"Drivers for this machine","total":1}]}`,
+		`{"step":"system","part":"alinux","done":2,"total":2,"item":"glibc"}`,
+	} {
+		e, _ := install.ParseEvent([]byte(line))
+		event(e)
+	}
 	// As mkfs writes it: in pieces, stepping back over its counter.
 	output("Writing inode tables:   0/444\b\b\b\b\b\b\b")
 	output("       \b\b\b\b\b\b\bdone\n")
@@ -89,8 +98,10 @@ func TestInstall(t *testing.T) {
 	d.Press("ctrl+s")
 	see(t, d, "Erase this disk?")
 	d.Press("tab", "enter")
-	see(t, d, "Writing inode tables: done")
 	see(t, d, "Restart now")
+	if strings.Contains(d.Screen(), "inode") {
+		t.Fatal("the log shows without Details")
+	}
 	if f.installed["disk"] != "/dev/vda" || f.installed["user"] != "ann" || f.installed["password"] != "secret" || f.installed["keyboard"] != "fr" || f.layout != "fr" || f.installed["language"] != "en_US.UTF-8" || f.installed["encrypt"] != settings.Off { // alinux does not encrypt
 		t.Fatal(f.installed, f.layout)
 	}
@@ -106,6 +117,16 @@ func TestFailure(t *testing.T) {
 	d := fill(t, f)
 	d.Press("tab", "enter")
 	see(t, d, "you can try again")
+	see(t, d, "at \"Install the system\"")
+	// The log opens by itself, behind the message.
+	d.Press("enter")
+	see(t, d, "Writing inode tables: done")
+	d.Press("escape") // closes the details
+	see(t, d, "✗ Install the system")
+	see(t, d, "✓ Base system (alinux)")
+	see(t, d, "· Drivers for this machine")
+	see(t, d, "✓ Prepare the disk")
+	t.Log("\n" + d.Screen())
 	if f.restarted {
 		t.Fatal("restarted")
 	}

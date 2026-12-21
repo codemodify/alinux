@@ -21,7 +21,10 @@ type Distro struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
 	// Parent is the layer the spinoff is made on: alinux (the default) or blinux.
-	Parent   string        `json:"parent,omitempty"`
+	Parent string `json:"parent,omitempty"`
+	// Summary is what the spinoff adds, in a few words, such as "Desktop": the
+	// installer's progress names its part "Desktop (clinux)".
+	Summary  string        `json:"summary,omitempty"`
 	Packages []string      `json:"packages"`
 	Source   *DistroSource `json:"source,omitempty"`
 	Start    string        `json:"start,omitempty"`

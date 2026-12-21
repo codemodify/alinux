@@ -19,6 +19,7 @@ build the installer image and to update installed machines.
   "id": "clinux",
   "name": "clinux",
   "parent": "blinux",
+  "summary": "Desktop",
   "packages": ["clinux-desktop"],
   "start": "graphical",
   "disk": { "system_gib": 6 },
@@ -32,6 +33,7 @@ build the installer image and to update installed machines.
 | `id` | Yes | Lowercase letters, digits and hyphens |
 | `name` | Yes | Name shown to users |
 | `parent` | No | The layer the spinoff is made on: `alinux` (default) or `blinux`. Its package is a dependency, and `/etc/os-release` names it in `ID_LIKE`. |
+| `summary` | No | What the spinoff adds, in a few words, such as `Desktop`. The installer's progress names the spinoff's part with it: "Desktop (clinux)". Without it, the part is named by the `id`. |
 | `packages` | Yes | Packages added to the parent layer's. May be empty. |
 | `source.url` | With `source` | The update channel: the http or https address of the signed repository that `scripts/build-packages.gos` makes (its `build/repository`, published as it is). Updates take the layers' and the spinoff's packages from there. Without `source`, they take them from the copy the installer left on the machine. |
 | `source.key` | With `source` | Fingerprint of the key that signs the channel (`scripts/build-packages.gos --print-key`). The build refuses another. |

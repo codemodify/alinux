@@ -5,6 +5,7 @@
 package install
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -76,7 +77,8 @@ type Machine interface {
 	// Keyboard uses a layout at once, so that the password is typed with it.
 	Keyboard(layout string) error
 	// Install erases the chosen disk and installs; output gets what it says meanwhile.
-	Install(ctx context.Context, answers settings.Values, output func(string)) error
+	// event gets the installation's steps (see Steps), on another goroutine.
+	Install(ctx context.Context, answers settings.Values, output func(string), event func(Event)) error
 	Restart() error
 }
 
@@ -248,12 +250,36 @@ func Arguments(v settings.Values) []string {
 	return args
 }
 
-func (Live) Install(ctx context.Context, v settings.Values, output func(string)) error {
-	c := exec.CommandContext(ctx, "system-install", Arguments(v)...)
+func (Live) Install(ctx context.Context, v settings.Values, output func(string), event func(Event)) error {
+	// The steps come on a pipe of their own, as the child's file 3.
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	c := exec.CommandContext(ctx, "system-install", append(Arguments(v), "--progress-fd", "3")...)
 	c.Stdin = io.MultiReader(strings.NewReader(v["password"]), strings.NewReader("\n"))
 	c.Stdout = writer(output)
 	c.Stderr = c.Stdout
-	return c.Run()
+	c.ExtraFiles = []*os.File{w}
+	if err := c.Start(); err != nil {
+		w.Close()
+		return err
+	}
+	w.Close()
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		lines := bufio.NewScanner(r)
+		for lines.Scan() {
+			if e, ok := ParseEvent(lines.Bytes()); ok {
+				event(e)
+			}
+		}
+	}()
+	err = c.Wait()
+	<-read
+	return err
 }
 
 func (Live) Restart() error { return exec.Command("systemctl", "reboot").Run() }

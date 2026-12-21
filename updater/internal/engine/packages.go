@@ -333,11 +333,14 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	if err := assemblySpace(root, archives); err != nil {
 		return err
 	}
-	for _, archive := range archives {
+	progress.step("unpack")
+	for i, archive := range archives {
+		progress.count("unpack", i, len(archives), archiveName(archive))
 		if err := run("bsdtar", "-xpf", archive, "-C", root, "--exclude=.PKGINFO", "--exclude=.BUILDINFO", "--exclude=.MTREE", "--exclude=.INSTALL"); err != nil {
 			return err
 		}
 	}
+	progress.count("unpack", len(archives), len(archives), "")
 	if preserveAccounts {
 		accountSource := "/etc"
 		if exists(filepath.Join(work, "accounts")) {
@@ -403,7 +406,8 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 	}
 	c := sandboxWith(context.Background(), root, binds, args...)
 	quiet := &withoutOptional{w: os.Stdout}
-	c.Stdout, c.Stderr = quiet, os.Stderr
+	progress.step("system")
+	c.Stdout, c.Stderr = &pacmanWatch{w: quiet}, os.Stderr
 	err := c.Run()
 	_ = quiet.Close()
 	if err != nil {

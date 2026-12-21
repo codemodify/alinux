@@ -98,21 +98,49 @@ func (w *window) questions(c install.Choices) {
 
 func (w *window) install(v settings.Values) {
 	w.busy = true
-	progress := form.ShowProgress(w.app, "Installing. This takes some minutes", "Please wait")
-	progress.Button.SetDisabled(true)
-	progress.OnCancel(func() {})
+	// The steps and one bar; the log only behind Details, or when a step fails.
+	const width = 56
+	steps := &install.Steps{}
+	list := widgets.NewLabel("Starting...")
+	bar := widgets.NewProgressBar()
+	log := form.NewLog(w.app)
+	var details *widgets.Dialog
+	showDetails := func() {
+		if details != nil {
+			return
+		}
+		done := widgets.NewButton("Close", func() { details.Close(); details = nil })
+		details = widgets.ShowDialog(w.app, "Details", log.View, done)
+		details.OnCancel(func() { details.Close(); details = nil })
+	}
+	content := ui.Column(list, bar)
+	content.SetGap(1)
+	dialog := widgets.ShowDialog(w.app, "Installing "+w.distro.Name, content, widgets.NewButton("Details", showDetails))
+	dialog.OnCancel(func() {})
+	show := func() {
+		list.SetText(install.RowsText(steps.Rows(), width))
+		bar.SetProgress(steps.Fraction())
+		bar.SetLabel(" " + steps.BarText(w.app.Now()))
+	}
+	event := func(e install.Event) { w.app.Do(func() { steps.Apply(e, w.app.Now()); show() }) }
 	w.app.Go(func(context.Context) {
-		err := w.machine.Install(context.Background(), v, progress.Add)
+		err := w.machine.Install(context.Background(), v, log.Add, event)
 		w.app.Do(func() {
 			w.busy = false
-			progress.Button.SetDisabled(false)
-			progress.OnCancel(progress.Close)
 			if err != nil {
-				progress.Finish("The installation stopped")
-				widgets.Alert(w.app, "The installation stopped", "The messages behind this window say why. Nothing starts from the disk yet; you can try again.", nil)
+				failed := steps.Fail()
+				show()
+				dialog.SetTitle("The installation stopped")
+				dialog.OnCancel(dialog.Close)
+				showDetails()
+				where := ""
+				if failed != nil {
+					where = " at \"" + failed.Title + "\""
+				}
+				widgets.Alert(w.app, "The installation stopped", "It stopped"+where+". The details behind this window say why. Nothing starts from the disk yet; you can try again.", nil)
 				return
 			}
-			progress.Finish("Installed")
+			dialog.Close()
 			widgets.Confirm(w.app, "Installed", w.distro.Name+" is installed. Remove the installer medium when the machine restarts, then log in as "+v["user"]+".",
 				[]string{"Later", "Restart now"}, func(i int) {
 					if i == 1 {

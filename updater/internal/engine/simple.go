@@ -37,6 +37,7 @@ func (d Distro) simpleMinimum() int64 { return 512<<20 + int64(d.Disk.SystemGiB+
 
 // installSimple erases the disk and installs alinux's layout on it.
 func installSimple(distro Distro, diskPath, user, password string, machine machineSettings) error {
+	progress.step("disk")
 	fmt.Println("Erasing explicitly selected installation disk:", diskPath)
 	if err := run("sgdisk", "--zap-all", diskPath); err != nil {
 		return err
@@ -94,6 +95,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	fmt.Println("Installing", distro.Name+"; logs:", work)
 	// The image carries every driver; the system gets its own machine's.
 	const offline = "/usr/share/system-update/offline-install"
+	progress.step("check")
 	hardware, err := detectHardware(installedOwners)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Warning: some drivers were not found:", err)
@@ -102,6 +104,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err != nil {
 		return err
 	}
+	planParts(distro, work, hardware)
 	archives, err := acquireOffline(work, filepath.Join(work, "cache"), offline, keep)
 	if err != nil {
 		return err
@@ -109,6 +112,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err = assemble(root, work, archives, false); err != nil {
 		return err
 	}
+	progress.step("account")
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", user); err != nil {
 		return err
 	}
@@ -195,6 +199,7 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err = copyFile(filepath.Join(root, "usr/lib/modules", kernel, "vmlinuz"), filepath.Join(boot, "vmlinuz-linux")); err != nil {
 		return err
 	}
+	progress.step("start")
 	if err = os.MkdirAll(filepath.Join(boot, "EFI/Linux"), 0755); err != nil {
 		return err
 	}

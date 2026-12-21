@@ -12,42 +12,15 @@ import (
 type Progress struct {
 	*widgets.Dialog
 	Button *widgets.Button
-	log    *widgets.LogView
-	mu     sync.Mutex
-	rest   string
+	*Log
 }
 
 // ShowProgress opens the dialog; button closes it.
 func ShowProgress(app *ui.App, title, button string) *Progress {
-	p := &Progress{log: widgets.NewLogView()}
-	p.log.SetTimestamps(false)
-	p.log.SetWrap(true)
-	size := app.Size()
-	p.log.SetWidth(ui.Cells(min(100, max(30, size.Width-8))))
-	p.log.SetHeight(ui.Cells(min(24, max(5, size.Height-8))))
+	p := &Progress{Log: NewLog(app)}
 	p.Button = widgets.NewButton(button, nil)
-	p.Dialog = widgets.ShowDialog(app, title, p.log, p.Button)
+	p.Dialog = widgets.ShowDialog(app, title, p.View, p.Button)
 	return p
-}
-
-// Add shows more output, line by line as each one ends. Any goroutine may call it.
-func (p *Progress) Add(text string) {
-	for _, line := range p.take(text) {
-		p.log.Append(widgets.GuessLogLevel(line), line)
-	}
-}
-
-// take gives the lines that text ends, as a terminal shows them, and keeps the rest.
-func (p *Progress) take(text string) []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	lines := strings.Split(p.rest+text, "\n")
-	p.rest = lines[len(lines)-1]
-	lines = lines[:len(lines)-1]
-	for i, line := range lines {
-		lines[i] = shown(line)
-	}
-	return lines
 }
 
 // Finish names the outcome.
@@ -56,11 +29,49 @@ func (p *Progress) Finish(title string) {
 	p.Button.SetTitle("Close")
 }
 
-// shown is a line as a terminal shows it: programs that draw progress (mkfs, for
-// one) step back over what they wrote, which a log would show as ^H. a backspace steps back one character, a
-// carriage return goes back to the line's start, and what comes after writes over
-// what was there. Colour codes (ESC [ ... letter) and other control characters are
-// left out.
+// Log shows a command's output, sized for app's screen.
+type Log struct {
+	View *widgets.LogView
+	mu   sync.Mutex
+	rest string
+}
+
+// NewLog makes an empty log.
+func NewLog(app *ui.App) *Log {
+	l := &Log{View: widgets.NewLogView()}
+	l.View.SetTimestamps(false)
+	l.View.SetWrap(true)
+	size := app.Size()
+	l.View.SetWidth(ui.Cells(min(100, max(30, size.Width-8))))
+	l.View.SetHeight(ui.Cells(min(24, max(5, size.Height-8))))
+	return l
+}
+
+// Add shows more output, line by line as each one ends. Any goroutine may call it.
+func (l *Log) Add(text string) {
+	for _, line := range l.take(text) {
+		l.View.Append(widgets.GuessLogLevel(line), line)
+	}
+}
+
+// take gives the lines that text ends, as a terminal shows them, and keeps the rest.
+func (l *Log) take(text string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	lines := strings.Split(l.rest+text, "\n")
+	l.rest = lines[len(lines)-1]
+	lines = lines[:len(lines)-1]
+	for i, line := range lines {
+		lines[i] = shown(line)
+	}
+	return lines
+}
+
+// shown is a line as a terminal shows it, for programs that draw progress (mkfs, for
+// one) by stepping back over what they wrote, which a log would show as ^H: a
+// backspace steps back one character, a carriage return goes back to the line's
+// start, and what comes after writes over what was there. Colour codes (ESC [ ...
+// letter) and other control characters are left out.
 func shown(line string) string {
 	var screen []rune
 	at := 0
