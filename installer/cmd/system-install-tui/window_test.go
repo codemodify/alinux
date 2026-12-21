@@ -122,7 +122,7 @@ func TestFailure(t *testing.T) {
 	d.Press("enter")
 	see(t, d, "Writing inode tables: done")
 	d.Press("escape") // closes the details
-	see(t, d, "✗ Install the system")
+	see(t, d, "× Install the system")
 	see(t, d, "✓ Base system (alinux)")
 	see(t, d, "· Drivers for this machine")
 	see(t, d, "✓ Prepare the disk")

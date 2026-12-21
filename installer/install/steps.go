@@ -43,8 +43,10 @@ const (
 	Failed
 )
 
-// Mark is the state's sign on the screen.
-func (s State) Mark() string { return [...]string{"·", "▸", "✓", "✗"}[s] }
+// Mark is the state's sign on the screen. The running and failed marks are in Noto
+// Sans itself (› and ×), which the installers draw with: ▸ and ✗ are not, and showed
+// as empty boxes.
+func (s State) Mark() string { return [...]string{"·", "›", "✓", "×"}[s] }
 
 // Steps is what both installers show while one installs: the steps, the parts the
 // system is made of, and one bar. Not safe for concurrent use: the screen's
