@@ -7,20 +7,22 @@ usage() {
   cat <<'EOF'
 Usage: system-install [--disk /dev/DEVICE] [--user NAME] [--yes] [--password-stdin]
                         [--hostname NAME] [--language en_US.UTF-8] [--keyboard us]
-                        [--timezone Europe/Paris] [--encrypt]
+                        [--timezone Europe/Paris] [--encrypt] [--progress-fd N]
 
 system-install-tui asks the same in a window.
 
 Without --disk, an interactive terminal lists eligible disks and asks which one
 to erase. Automation must pass --disk explicitly.
 
-Fresh installation from the signed packages on the installer image.
-Creates EFI + two immutable 12 GiB system slots + persistent data; erases the chosen disk.
+Fresh installation from the signed packages on the installer image; erases the
+chosen disk. alinux makes a start-up partition and one root; blinux and its spinoffs
+a start-up partition, two read-only system copies and a data partition.
 With --encrypt, files and settings are encrypted. The machine then asks for the disk
 password at each start; it begins as the user's password.
 Use --yes only after reviewing that disk. With --password-stdin, provide one line
 containing the initial user's password. Otherwise a terminal securely prompts.
-Root login is locked.
+Root login is locked. With --progress-fd, the installation's steps go to that open
+file descriptor, one JSON object a line, for an installer's screen.
 EOF
 }
 while (($#)); do
@@ -28,6 +30,7 @@ while (($#)); do
     --disk) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; disk="$2"; shift 2 ;;
     --user) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; user_name="$2"; shift 2 ;;
     --hostname|--language|--keyboard|--timezone) [[ $# -ge 2 ]] || { usage >&2; exit 2; }; machine+=("$1" "$2"); shift 2 ;;
+    --progress-fd) [[ $# -ge 2 && "$2" =~ ^[0-9]+$ ]] || { usage >&2; exit 2; }; machine+=("$1" "$2"); shift 2 ;;
     --encrypt) machine+=("$1"); encrypt=1; shift ;;
     --yes) confirm=1; shift ;;
     --password-stdin) password_stdin=1; shift ;;
