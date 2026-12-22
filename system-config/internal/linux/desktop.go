@@ -99,6 +99,7 @@ type wanted struct {
 // remoteDesk is the desktop shown over the network (graphics.go).
 type remoteDesk struct {
 	VNC      bool   `json:"vnc"`
+	RDP      bool   `json:"rdp,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 

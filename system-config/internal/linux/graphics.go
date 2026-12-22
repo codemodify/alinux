@@ -20,12 +20,12 @@ func (graphics) About() Area {
 // graphicsServers are opened in the firewall as remoteServers are.
 var graphicsServers = []server{
 	{"vnc", "VNC", "", "", "tcp", "5900", false, "Shows the desktop to VNC viewers: TigerVNC, RealVNC, Remmina and the like"},
-	{"rdp", "RDP", "", "", "tcp", "3389", true, "Remote Desktop, as Windows' own viewer speaks it"},
+	{"rdp", "RDP", "", "", "tcp", "3389", true, "Remote Desktop: Windows' own Remote Desktop Connection, FreeRDP, Remmina and the like. Encrypted by TLS with this machine's own certificate, which a viewer asks to trust the first time"},
 	{"screenview", "ScreenView", "", "", "", "", true, "ScreenView's own viewer"},
 }
 
 // ready are those that can be turned on now.
-var ready = []string{"vnc"}
+var ready = []string{"vnc", "rdp"}
 
 func (p graphics) Read(context.Context) ([]Section, error) {
 	rules, err := firewall{p.h}.rules()
@@ -88,36 +88,37 @@ func (showing) About() Area {
 
 func (p showing) Read(context.Context) ([]Section, error) {
 	saved, err := p.h.wanted()
-	v := Values{"on": Off, "password": ""}
+	v := Values{"vnc": Off, "rdp": Off, "password": ""}
 	if r := saved.Remote; r != nil {
-		v["on"] = SwitchValue(r.VNC)
+		v["vnc"], v["rdp"] = SwitchValue(r.VNC), SwitchValue(r.RDP)
 	}
-	return []Section{{ID: "vnc", Title: "Your desktop over VNC", Help: "Viewers see your main screen and can use it, also while it is locked. From another machine only if VNC may connect, above",
+	return []Section{{ID: "desktop", Title: "Your desktop", Help: "Viewers see your main screen and can use it, also while it is locked. From another machine only if its server may connect, above",
 		Fields: []Field{
-			{ID: "on", Title: "Show my desktop over VNC", Kind: Switch},
-			{ID: "password", Title: "VNC password", Help: "Only its first 8 letters count. Left empty, the one set before stays", Kind: Secret},
+			{ID: "vnc", Title: "Show my desktop over VNC", Kind: Switch},
+			{ID: "rdp", Title: "Show my desktop over RDP", Kind: Switch},
+			{ID: "password", Title: "Password", Help: "Asked by both. VNC counts only its first 8 letters. Left empty, the one set before stays", Kind: Secret},
 		}, Records: single(v)}}, err
 }
 
 func (p showing) Apply(ctx context.Context, c Change) (*Request, error) {
-	if c.Section != "vnc" {
+	if c.Section != "desktop" {
 		return nil, wrongRequest(c)
 	}
 	if p.d == nil || !p.d.draws() {
-		return nil, Errorf("", "this desktop can not be shown over VNC")
+		return nil, Errorf("", "this desktop can not be shown to other machines")
 	}
 	saved, err := p.h.wanted()
 	if err != nil {
 		return nil, err
 	}
-	r := remoteDesk{VNC: c.Values["on"] == On, Password: c.Values["password"]}
+	r := remoteDesk{VNC: c.Values["vnc"] == On, RDP: c.Values["rdp"] == On, Password: c.Values["password"]}
 	if r.Password == "" && saved.Remote != nil {
 		r.Password = saved.Remote.Password
 	}
-	if r.VNC && r.Password == "" {
+	if (r.VNC || r.RDP) && r.Password == "" {
 		return nil, Errorf("password", "give a password: without one nobody can connect")
 	}
-	if !r.VNC {
+	if !r.VNC && !r.RDP {
 		r.Password = "" // nothing is kept that is not used
 	}
 	return nil, p.h.want(ctx, p.d, c.Replace, wanted{Remote: &r})

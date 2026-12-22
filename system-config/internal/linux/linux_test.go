@@ -230,8 +230,8 @@ func TestRemote(t *testing.T) {
 func TestGraphics(t *testing.T) {
 	h, calls := host(t, map[string]string{firewallFile: `{"enabled":true}`}, nil)
 	p := graphics{h}
-	if err := apply(t, p, Request{Section: "servers", Key: "rdp", Values: Values{"on": On}}); err == nil {
-		t.Fatal("RDP turned on")
+	if err := apply(t, p, Request{Section: "servers", Key: "screenview", Values: Values{"on": On}}); err == nil {
+		t.Fatal("ScreenView turned on")
 	}
 	if err := apply(t, p, Request{Section: "servers", Key: "vnc", Values: Values{"on": On}}); err != nil {
 		t.Fatal(err)
@@ -242,13 +242,13 @@ func TestGraphics(t *testing.T) {
 	}
 	d := &fakeDesktop{}
 	s := showing{h, d}
-	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": On}}); err == nil {
-		t.Fatal("VNC without a password")
+	if err := apply(t, s, Request{Section: "desktop", Values: Values{"rdp": On}}); err == nil {
+		t.Fatal("RDP without a password")
 	}
-	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": On, "password": "secret"}}); err != nil || d.saved.Remote == nil || d.saved.Remote.Password != "secret" {
+	if err := apply(t, s, Request{Section: "desktop", Values: Values{"vnc": On, "rdp": On, "password": "secret"}}); err != nil || d.saved.Remote == nil || d.saved.Remote.Password != "secret" || !d.saved.Remote.RDP {
 		t.Fatal(err, d.saved)
 	}
-	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": Off}}); err != nil || d.saved.Remote != nil {
+	if err := apply(t, s, Request{Section: "desktop", Values: Values{"vnc": Off, "rdp": Off}}); err != nil || d.saved.Remote != nil {
 		t.Fatal(err, d.saved)
 	}
 	if text, err := os.ReadFile(h.wantedFile()); err != nil || strings.Contains(string(text), "secret") {
