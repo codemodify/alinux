@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	. "github.com/codemodify/alinux/system-config/settings"
 )
@@ -121,9 +122,59 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, s)
+		all = append(all, s, p.night())
 	}
 	return all, nil
+}
+
+// warmths are night light's strengths, as the kelvin of a light.
+var warmths = Titled("4500", "A little warmer", "3400", "Warmer", "2700", "Warm, as a bulb", "1900", "As warm as a candle")
+
+// night is the section about night light: screens with less blue in the evening.
+func (p look) night() Section {
+	v := Values{"on": Off, "warmth": "3400", "when": "evening", "from": "20:00", "to": "07:00"}
+	if saved, _ := p.h.wanted(); saved.Night != nil {
+		n := saved.Night
+		v["on"], v["warmth"] = On, strconv.Itoa(n.Warmth)
+		if n.From == "" {
+			v["when"] = "always"
+		} else {
+			v["from"], v["to"] = n.From, n.To
+		}
+	}
+	return Section{ID: "night", Title: "Night light", Help: "Less blue light in the evening, easier on the eyes", Export: true, Fields: []Field{
+		{ID: "on", Title: "Night light", Kind: Switch},
+		{ID: "warmth", Title: "Warmth", Kind: Choice, Required: true, Options: warmths},
+		{ID: "when", Title: "When", Kind: Choice, Required: true, Options: Titled("evening", "In the hours below", "always", "All the time")},
+		{ID: "from", Title: "From", Help: "As 20:00", Kind: Text},
+		{ID: "to", Title: "Until", Help: "As 07:00", Kind: Text},
+	}, Records: single(v)}
+}
+
+func (p look) applyNight(ctx context.Context, c Change) (*Request, error) {
+	if p.d == nil || !p.d.draws() {
+		return nil, Errorf("", "this desktop has no night light")
+	}
+	if c.Values["on"] != On {
+		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Night: &night{}})
+	}
+	if _, ok := FindOption(warmths, c.Values["warmth"]); !ok {
+		return nil, Errorf("warmth", "choose a warmth")
+	}
+	n := night{}
+	n.Warmth, _ = strconv.Atoi(c.Values["warmth"])
+	if c.Values["when"] != "always" {
+		for _, f := range []string{"from", "to"} {
+			if _, err := time.Parse("15:04", strings.TrimSpace(c.Values[f])); err != nil {
+				return nil, Errorf(f, "give a time of day, as 20:00")
+			}
+		}
+		n.From, n.To = strings.TrimSpace(c.Values["from"]), strings.TrimSpace(c.Values["to"])
+		if n.From == n.To {
+			return nil, Errorf("to", "give a time other than the first")
+		}
+	}
+	return nil, p.h.want(ctx, p.d, c.Replace, wanted{Night: &n})
 }
 
 // lookFile is the look every goframework program follows, the person's own: its theme,
@@ -342,6 +393,9 @@ func (p look) effects() (Section, error) {
 func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section == "fonts" {
 		return nil, p.applyFonts(ctx, c)
+	}
+	if c.Section == "night" {
+		return p.applyNight(ctx, c)
 	}
 	if c.Section == "wallpaper" {
 		return p.applyWallpaper(ctx, c)

@@ -48,7 +48,7 @@ var Layout = []Group{
 		{ID: "keyboard", Title: "Keyboard", Help: "Key repeat and Num Lock", From: []From{only("input", "keys")}},
 		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
-		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen")}, Was: []string{"screens"}},
+		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, night light, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen"), only("look", "night")}, Was: []string{"screens"}},
 		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}},
 		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}},

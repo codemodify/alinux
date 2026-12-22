@@ -90,6 +90,16 @@ type wanted struct {
 	Effects *effects               `json:"effects,omitempty"`
 	// Wallpaper is nil for the desktop's own picture.
 	Wallpaper *wallpaper `json:"wallpaper,omitempty"`
+	// Night is night light; nil is never.
+	Night *night `json:"night,omitempty"`
+}
+
+// night makes the screens warmer, as a light of Warmth kelvin, from From to To ("20:00"
+// to "07:00"); with neither, all day.
+type night struct {
+	Warmth int    `json:"warmth"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
 }
 
 // wallpaper is a picture, or a plain colour when Color is set: "#203040".
@@ -145,7 +155,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -160,6 +170,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 		w.Wallpaper = now.Wallpaper
 		if *w.Wallpaper == (wallpaper{}) { // the desktop's own again
 			w.Wallpaper = nil
+		}
+	}
+	if now.Night != nil {
+		w.Night = now.Night
+		if w.Night.Warmth == 0 { // off again
+			w.Night = nil
 		}
 	}
 	if err = d.show(ctx, w, now, replace); err != nil {

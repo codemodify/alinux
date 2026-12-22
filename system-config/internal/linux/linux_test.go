@@ -315,7 +315,7 @@ func TestEffects(t *testing.T) {
 	d, s := desk(t)
 	p := look{h: s.h, d: d}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 2 || sections[0].ID != "effects" || sections[1].ID != "wallpaper" {
+	if err != nil || len(sections) != 3 || sections[0].ID != "effects" || sections[1].ID != "wallpaper" || sections[2].ID != "night" {
 		t.Fatal(sections, err)
 	}
 	if v := sections[0].Records[0].Values; v["fade"] != On || v["turn"] != "slide" || v["wobbly"] != Off {
@@ -881,5 +881,44 @@ func TestProxy(t *testing.T) {
 	}
 	if err := apply(t, p, Request{Section: "proxy", Values: Values{"on": Off}}); err != nil || p.values()["on"] != Off {
 		t.Fatal(err, h.read(proxyFile))
+	}
+}
+
+func TestNightLight(t *testing.T) {
+	d, s := desk(t)
+	p := look{h: s.h, d: d}
+	nightNow := func() Values {
+		sections, _ := p.Read(ctx)
+		for _, x := range sections {
+			if x.ID == "night" {
+				return x.Records[0].Values
+			}
+		}
+		t.Fatal("no night light:", sections)
+		return nil
+	}
+	if v := nightNow(); v["on"] != Off || v["from"] != "20:00" {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "night", Values: Values{"on": On, "warmth": "2700", "when": "evening", "from": "21:30", "to": "06:00"}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.saved.Night; n == nil || *n != (night{Warmth: 2700, From: "21:30", To: "06:00"}) {
+		t.Fatalf("%+v", d.saved.Night)
+	}
+	if v := nightNow(); v["on"] != On || v["warmth"] != "2700" || v["from"] != "21:30" {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "night", Values: Values{"on": On, "warmth": "3400", "when": "always"}}); err != nil || d.saved.Night.From != "" {
+		t.Fatal(err, d.saved.Night)
+	}
+	for _, bad := range []Values{{"on": On, "warmth": "100", "when": "always"}, {"on": On, "warmth": "3400", "when": "evening", "from": "9pm", "to": "06:00"},
+		{"on": On, "warmth": "3400", "when": "evening", "from": "06:00", "to": "06:00"}} {
+		if apply(t, p, Request{Section: "night", Values: bad}) == nil {
+			t.Errorf("%v was taken", bad)
+		}
+	}
+	if err := apply(t, p, Request{Section: "night", Values: Values{"on": Off}}); err != nil || d.saved.Night != nil {
+		t.Fatal("not off:", err, d.saved.Night)
 	}
 }
