@@ -57,6 +57,7 @@ func run(args []string) error {
 		return err
 	}
 	go linux.WatchBattery(ctx, host)
+	go linux.WatchDiskSpace(ctx, host)
 	go answerForPolkit(ctx)
 	if events, err := devices.Watch(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "system-configd: devices are not watched:", err)
@@ -72,8 +73,10 @@ func serveUser(ctx context.Context) error {
 	if path == "" || me == 0 {
 		return errors.New("system-configd user runs in the session of a user other than root")
 	}
-	// The person's well-known folders, at their first login.
+	// The person's well-known folders, at their first login; and a word when their
+	// disk is nearly full.
 	if home, err := os.UserHomeDir(); err == nil {
+		go linux.WatchOwnDiskSpace(ctx, home, tellFullDisk(ctx, home))
 		config := os.Getenv("XDG_CONFIG_HOME")
 		if !filepath.IsAbs(config) {
 			config = filepath.Join(home, ".config")

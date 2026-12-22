@@ -10,4 +10,6 @@ require (
 	goframework.io/terminal v0.0.7
 	goframework.io/terminal-ui v0.0.7
 	goframework.io/terminal-ui-widgets v0.0.7
+	goframework.io/vfs v0.0.7
+	goframework.io/vfs-source-disk v0.0.7
 )
