@@ -3,6 +3,8 @@ Description=Return an unconfirmed trial to its fallback
 DefaultDependencies=no
 Conflicts=shutdown.target
 Before=shutdown.target
+# Ordering only: the boot partition is there to repair the default, if it mounts at all.
+After=boot.mount
 StartLimitIntervalSec=0
 
 [Service]

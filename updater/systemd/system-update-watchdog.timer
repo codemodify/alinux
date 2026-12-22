@@ -5,7 +5,9 @@ Conflicts=shutdown.target
 Before=shutdown.target
 
 [Timer]
-OnBootSec=7min
+# From when the installed system starts it: the time spent at the disk password before
+# that is not the trial's (a trial boot that waited 12 minutes for it was sent back).
+OnActiveSec=7min
 AccuracySec=1s
 Unit=system-update-watchdog.service
 
