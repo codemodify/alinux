@@ -149,8 +149,16 @@ func TestRiskyChange(t *testing.T) {
 	d.Press("escape")
 	gone(t, d, "Keep this change?")
 	see(t, d, "UTC")
-	if m.zone() != "UTC" {
-		t.Fatal(m.zone())
+	// The page showed UTC before the change too: wait for the change to be reversed.
+	reversed := func() bool {
+		_, pending, _ := w.service.History(context.Background())
+		return m.zone() == "UTC" && pending == nil
+	}
+	for deadline := time.Now().Add(10 * time.Second); !reversed(); time.Sleep(2 * time.Millisecond) {
+		d.Settle()
+		if time.Now().After(deadline) {
+			t.Fatal("not reversed:", m.zone())
+		}
 	}
 	change()
 	d.Press("enter") // Keep is the main answer
