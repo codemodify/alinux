@@ -22,7 +22,7 @@ func (firewall) About() Area {
 const firewallFile = "etc/system-config/firewall.json"
 
 type firewallRules struct {
-	Enabled bool          `json:"enabled"`
+	Enabled bool `json:"enabled"`
 	// SSH is OpenSSH's port, as kept before the remote shells had a page of their own.
 	SSH     bool          `json:"remote_login,omitempty"`
 	Allowed []allowedPort `json:"allowed"`

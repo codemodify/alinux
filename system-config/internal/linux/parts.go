@@ -19,7 +19,7 @@ func Machine(h *Host) []settings.Part {
 	if _, err := os.Stat("/usr/lib/bluetooth/bluetoothd"); err == nil { // a desktop brings Bluetooth; alinux alone has none
 		parts = append(parts, bluetooth{h})
 	}
-	parts = append(parts, clock{h}, language{h, hasProgram(diskTool)}, users{h}, groups{h}, power{h, hasProgram(diskTool)}, disks{h}, firewall{h}, remote{h}, services{h})
+	parts = append(parts, clock{h}, language{h, hasProgram(diskTool)}, users{h}, groups{h}, power{h, hasProgram(diskTool)}, disks{h}, firewall{h}, remote{h}, graphics{h}, services{h})
 	if _, err := exec.LookPath("lpadmin"); err == nil {
 		parts = append(parts, printers{h, &foundPrinters{}})
 	}
@@ -45,6 +45,9 @@ func User(h *Host) []settings.Part {
 	}
 	if hasProgram("clinux-shell") {
 		parts = append(parts, notices{h: h, config: userConfig()}, seeing{h: h, config: userConfig()})
+		if d != nil {
+			parts = append(parts, showing{h, d})
+		}
 	}
 	if hasProgram(opener) {
 		parts = append(parts, defaults{h})

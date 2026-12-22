@@ -225,6 +225,37 @@ func TestRemote(t *testing.T) {
 	}
 }
 
+// VNC is let through the firewall by the machine, and turned on by each person with a
+// password; what is not built yet can not be turned on.
+func TestGraphics(t *testing.T) {
+	h, calls := host(t, map[string]string{firewallFile: `{"enabled":true}`}, nil)
+	p := graphics{h}
+	if err := apply(t, p, Request{Section: "servers", Key: "rdp", Values: Values{"on": On}}); err == nil {
+		t.Fatal("RDP turned on")
+	}
+	if err := apply(t, p, Request{Section: "servers", Key: "vnc", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	sections, _ := p.Read(ctx)
+	if r := sections[0].Records; r[0].Values["on"] != On || r[1].Values["on"] != Off || !strings.HasPrefix(r[0].Values["security"], "Not encrypted") || !strings.Contains((*calls)[len(*calls)-1], "tcp dport 5900 accept") {
+		t.Fatal(r, *calls)
+	}
+	d := &fakeDesktop{}
+	s := showing{h, d}
+	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": On}}); err == nil {
+		t.Fatal("VNC without a password")
+	}
+	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": On, "password": "secret"}}); err != nil || d.saved.Remote == nil || d.saved.Remote.Password != "secret" {
+		t.Fatal(err, d.saved)
+	}
+	if err := apply(t, s, Request{Section: "vnc", Values: Values{"on": Off}}); err != nil || d.saved.Remote != nil {
+		t.Fatal(err, d.saved)
+	}
+	if text, err := os.ReadFile(h.wantedFile()); err != nil || strings.Contains(string(text), "secret") {
+		t.Fatal("a password kept that is not used")
+	}
+}
+
 // Another language is made for the person alone, and their session told; English undoes it.
 func TestSpeech(t *testing.T) {
 	h, calls := host(t, map[string]string{"usr/share/i18n/SUPPORTED": "en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\n",

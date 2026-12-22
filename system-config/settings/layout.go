@@ -84,6 +84,7 @@ var Layout = []Group{
 		{ID: "encryption", Title: "Disk encryption", Help: "Protects your files if the machine is lost", From: []From{all("encryption")}},
 		{ID: "firewall", Title: "Firewall", Help: "What other machines can reach here", From: []From{all("firewall")}},
 		{ID: "remote", Title: "Remote Shell Terminal", Help: "Log in to this machine's terminal from another machine", From: []From{all("remote")}},
+		{ID: "graphics", Title: "Remote Shell Graphics", Help: "See and use this machine's desktop from another machine", From: []From{all("graphics"), all("showing")}},
 		{ID: "services", Title: "Services", Help: "Background programs that start with the machine", From: []From{all("services")}},
 	}},
 	{ID: "sharing", Title: "Sharing"},

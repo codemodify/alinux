@@ -32,12 +32,14 @@ var remoteServers = []server{
 	{"rlogin", "rlogin", "rlogin.socket", "inetutils", "tcp", "513", false, "The old BSD remote login"},
 }
 
+// remoteServer is one of remoteServers or graphicsServers.
 func remoteServer(id string) (server, bool) {
-	i := slices.IndexFunc(remoteServers, func(s server) bool { return s.id == id })
+	all := append(slices.Clip(remoteServers), graphicsServers...)
+	i := slices.IndexFunc(all, func(s server) bool { return s.id == id && s.port != "" })
 	if i < 0 {
 		return server{}, false
 	}
-	return remoteServers[i], true
+	return all[i], true
 }
 
 // extras are the packages that come with the next update (updates.go).
