@@ -49,7 +49,7 @@ var Layout = []Group{
 		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
 		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen")}, Was: []string{"screens"}},
-		{ID: "network", Title: "Network", Help: "Wi-Fi, cable and addresses", From: []From{all("network")}},
+		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}},
 		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}},
 		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}},

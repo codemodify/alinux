@@ -860,3 +860,26 @@ func TestAtLogin(t *testing.T) {
 		t.Fatal(h.read("/home/a/.config/autostart/me.desktop"))
 	}
 }
+
+func TestProxy(t *testing.T) {
+	h, _ := host(t, nil, nil)
+	p := proxy{h}
+	if err := apply(t, p, Request{Section: "proxy", Values: Values{"on": On, "address": "http://proxy.example.org:3128", "except": "localhost .example.org"}}); err != nil {
+		t.Fatal(err)
+	}
+	text := h.read(proxyFile)
+	if !strings.Contains(text, "https_proxy=http://proxy.example.org:3128\n") || !strings.Contains(text, "NO_PROXY=localhost,.example.org\n") {
+		t.Fatal(text)
+	}
+	if v := p.values(); v["on"] != On || v["except"] != "localhost .example.org" {
+		t.Fatal(v)
+	}
+	for _, bad := range []string{"proxy:3128", "http://a b", "ftp://x:1", "http://x/$HOME"} {
+		if apply(t, p, Request{Section: "proxy", Values: Values{"on": On, "address": bad}}) == nil {
+			t.Fatal("taken:", bad)
+		}
+	}
+	if err := apply(t, p, Request{Section: "proxy", Values: Values{"on": Off}}); err != nil || p.values()["on"] != Off {
+		t.Fatal(err, h.read(proxyFile))
+	}
+}
