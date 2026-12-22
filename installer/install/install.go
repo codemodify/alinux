@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/codemodify/alinux/system-config/names"
 	"github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -196,8 +197,17 @@ func (Live) Choices() (c Choices, err error) {
 	if err != nil {
 		return c, err
 	}
-	c.Keyboards, c.Languages, c.Zones = settings.Options(maps...), Languages(string(supported)), settings.Options(places...)
+	c.Keyboards, c.Languages, c.Zones = names.Keyboards("/", maps), Languages(string(supported)), settings.Options(places...)
+	c.Languages = names.Languages("/", values(c.Languages))
 	return c, nil
+}
+
+func values(options []settings.Option) []string {
+	out := make([]string, len(options))
+	for i, o := range options {
+		out[i] = o.Value
+	}
+	return out
 }
 
 // Disks reads the list of system-update disks: path, bytes and model, by tabs.

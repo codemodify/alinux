@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/codemodify/alinux/system-config/names"
 	. "github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -175,8 +176,8 @@ func (p language) Read(ctx context.Context) ([]Section, error) {
 		return nil, err
 	}
 	return []Section{{ID: "language", Title: "Language and keyboard", Export: true, Fields: []Field{
-		{ID: "language", Title: "Language", Help: "Used from the next login", Kind: Choice, Required: true, Options: Options(locales...)},
-		{ID: "keyboard", Title: "Keyboard", Kind: Choice, Required: true, Options: Options(keymaps...)},
+		{ID: "language", Title: "Language", Help: "Used from the next login", Kind: Choice, Required: true, Options: names.Languages(p.h.path("/"), locales)},
+		{ID: "keyboard", Title: "Keyboard", Kind: Choice, Required: true, Options: names.Keyboards(p.h.path("/"), keymaps)},
 	}, Records: single(Values{"language": current, "keyboard": keymap})}}, nil
 }
 
