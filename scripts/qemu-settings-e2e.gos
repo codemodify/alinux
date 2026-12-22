@@ -382,8 +382,8 @@ func (s *settings) wifi() {
 func (s *settings) rest() {
 	s.step("firewall, remote login, services, power, extra packages")
 	s.guest("system-config do firewall add name=web ports=8000-8010 protocol=tcp && nft list table inet system_config | grep -q 'dport 8000-8010'")
-	s.guest("system-config --yes set firewall/protection ssh=on && systemctl is-active sshd && nft list table inet system_config | grep -q 'tcp dport 22'")
-	s.guest("system-config --yes set firewall/protection ssh=off && ! systemctl is-active sshd")
+	s.guest("system-config --yes set remote/terminal/openssh on=on && systemctl is-active sshd && nft list table inet system_config | grep -q 'tcp dport 22'")
+	s.guest("system-config --yes set remote/terminal/openssh on=off && ! systemctl is-active sshd")
 	s.guest("system-config do services/services/sshd.service stop 2>/dev/null; system-config show services | grep -q 'Start with the machine'")
 	s.guest("system-config set power lid=ignore && busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandleLidSwitch | grep -q ignore")
 	s.guest("system-config do updates add name=tree && grep -qx tree /etc/system-update.d/extra-packages.txt && system-config undo && ! grep -qx tree /etc/system-update.d/extra-packages.txt")

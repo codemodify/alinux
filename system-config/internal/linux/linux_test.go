@@ -189,6 +189,65 @@ func TestGroups(t *testing.T) {
 	}
 }
 
+// A remote shell turned on starts, and its port opens; two on one port are refused.
+func TestRemote(t *testing.T) {
+	h, calls := host(t, map[string]string{"usr/lib/systemd/system/sshd.service": "", "usr/lib/systemd/system/dropbear.service": "",
+		firewallFile: `{"enabled":true,"remote_login":true}`}, map[string]string{"systemctl is-enabled sshd.service": "enabled\n"})
+	p := remote{h}
+	sections, _ := p.Read(ctx)
+	r := sections[0].Records
+	if r[0].Values["on"] != On || r[1].Values["on"] != Off || r[2].Values["state"] != "No" || len(r[2].Actions) != 1 || !strings.HasPrefix(r[2].Values["security"], "Not encrypted") {
+		t.Fatal(r)
+	}
+	if err := apply(t, p, Request{Section: "terminal", Key: "dropbear", Values: Values{"on": On}}); err == nil {
+		t.Fatal("two servers on port 22")
+	}
+	if err := apply(t, p, Request{Section: "terminal", Key: "telnet", Values: Values{"on": On}}); err == nil {
+		t.Fatal("turned on what is not installed")
+	}
+	if err := apply(t, p, Request{Section: "terminal", Key: "openssh", Values: Values{"on": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(*calls); (*calls)[n-2] != "systemctl disable --now sshd.service" || strings.Contains((*calls)[n-1], "dport 22") {
+		t.Fatal(*calls)
+	}
+	if err := apply(t, p, Request{Section: "terminal", Key: "dropbear", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(*calls); (*calls)[n-2] != "systemctl enable --now dropbear.service" || !strings.Contains((*calls)[n-1], "tcp dport 22 accept") {
+		t.Fatal(*calls)
+	}
+	if err := apply(t, p, Request{Section: "terminal", Key: "telnet", Action: "install"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.read(extraFile), "inetutils") || (*calls)[len(*calls)-1] != "system-update --yes" {
+		t.Fatal(h.read(extraFile), *calls)
+	}
+}
+
+// Another language is made for the person alone, and their session told; English undoes it.
+func TestSpeech(t *testing.T) {
+	h, calls := host(t, map[string]string{"usr/share/i18n/SUPPORTED": "en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\n",
+		"home/a/.local/share/system-config/locales/de_DE.UTF-8/LC_CTYPE": ""}, nil)
+	p := speech{h: h, config: "/home/a/.config", data: "/home/a/.local/share"}
+	sections, _ := p.Read(ctx)
+	f, _ := FindField(sections[0].Fields, "language")
+	if len(f.Options) != 2 || sections[0].Records[0].Values["language"] != "en_US.UTF-8" {
+		t.Fatal(f.Options, sections[0].Records)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Values: Values{"language": "de_DE.UTF-8"}}); err != nil {
+		t.Fatal(err)
+	}
+	env := h.read("home/a/.config/environment.d/60-system-config-language.conf")
+	if !strings.Contains(env, "LANG=de_DE.UTF-8\n") || !strings.Contains(env, "LOCPATH=/home/a/.local/share/system-config/locales\n") || !strings.Contains(env, "LANGUAGE=de_DE:de:en\n") ||
+		(*calls)[0] != "localedef --quiet -i de_DE -f UTF-8 /home/a/.local/share/system-config/locales/de_DE.UTF-8" {
+		t.Fatal(env, *calls)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Values: Values{"language": "en_US.UTF-8"}}); err != nil || h.exists("home/a/.config/environment.d/60-system-config-language.conf") {
+		t.Fatal(err)
+	}
+}
+
 func TestFirewall(t *testing.T) {
 	h, calls := host(t, nil, map[string]string{"systemctl show sshd.service --property=UnitFileState,ActiveState": "UnitFileState=disabled\nActiveState=inactive\n"})
 	p := firewall{h}
@@ -202,12 +261,6 @@ func TestFirewall(t *testing.T) {
 	last := (*calls)[len(*calls)-1]
 	if !strings.Contains(last, "udp dport 8000-8010 accept") || !strings.Contains(last, "policy drop") || strings.Contains(last, "dport 22") {
 		t.Fatal(last)
-	}
-	if err := apply(t, p, Request{Section: "protection", Values: Values{"ssh": On}}); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(*calls); (*calls)[n-1] != "systemctl enable --now sshd.service" || !strings.Contains((*calls)[n-2], "tcp dport 22 accept") {
-		t.Fatal(*calls)
 	}
 	for _, ports := range []string{"0", "70000", "9-5", "80 accept", "80;flush ruleset", ""} {
 		if err := apply(t, p, Request{Section: "allowed", Action: "add", Values: Values{"name": "x", "ports": ports, "protocol": "tcp"}}); err == nil {
@@ -460,6 +513,26 @@ func TestServices(t *testing.T) {
 	}
 	if err = apply(t, p, Request{Section: "services", Key: "cups.service", Values: Values{"start": Off}}); err != nil || (*calls)[len(*calls)-1] != "systemctl disable -- cups.service" {
 		t.Fatal(err, *calls)
+	}
+	// One's own: added, changed, removed; a command without its full path is refused.
+	for _, v := range []Values{{"name": "web", "command": "python3 -m http.server", "user": "root"}, {"name": "Web!", "command": "/usr/bin/true", "user": "root"}} {
+		if err = apply(t, p, Request{Section: "own", Action: "add", Values: v}); err == nil {
+			t.Error("accepted", v)
+		}
+	}
+	if err = apply(t, p, Request{Section: "own", Action: "add", Values: Values{"name": "web", "command": "/usr/bin/python3 -m http.server", "user": "root"}}); err != nil {
+		t.Fatal(err)
+	}
+	unit := h.read("etc/systemd/system/system-config-own-web.service")
+	if !strings.Contains(unit, "ExecStart=/usr/bin/python3 -m http.server\n") || strings.Contains(unit, "User=") || (*calls)[len(*calls)-1] != "systemctl enable --now system-config-own-web.service" {
+		t.Fatal(unit, *calls)
+	}
+	sections, _ = p.Read(ctx)
+	if r := sections[1].Records; len(r) != 1 || r[0].Key != "web" || r[0].Values["command"] != "/usr/bin/python3 -m http.server" {
+		t.Fatal(r)
+	}
+	if err = apply(t, p, Request{Section: "own", Key: "web", Action: "remove"}); err != nil || h.exists("etc/systemd/system/system-config-own-web.service") {
+		t.Fatal(err)
 	}
 }
 

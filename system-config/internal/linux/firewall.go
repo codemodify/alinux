@@ -16,15 +16,18 @@ import (
 type firewall struct{ h *Host }
 
 func (firewall) About() Area {
-	return Area{ID: "firewall", Title: "Firewall and remote login", Help: "What other machines can reach here"}
+	return Area{ID: "firewall", Title: "Firewall", Help: "What other machines can reach here"}
 }
 
 const firewallFile = "etc/system-config/firewall.json"
 
 type firewallRules struct {
 	Enabled bool          `json:"enabled"`
-	SSH     bool          `json:"remote_login"`
+	// SSH is OpenSSH's port, as kept before the remote shells had a page of their own.
+	SSH     bool          `json:"remote_login,omitempty"`
 	Allowed []allowedPort `json:"allowed"`
+	// Remote are the remote shells turned on, whose ports are open (remote.go).
+	Remote []string `json:"remote,omitempty"`
 	// Discovery lets in what devices on this network say about themselves.
 	Discovery bool `json:"discovery,omitempty"`
 }
@@ -45,6 +48,10 @@ func (p firewall) rules() (firewallRules, error) {
 	if err := json.Unmarshal([]byte(text), &r); err != nil {
 		return r, fmt.Errorf("/%s: %w", firewallFile, err)
 	}
+	if r.SSH && !slices.Contains(r.Remote, "openssh") {
+		r.Remote = append(r.Remote, "openssh")
+	}
+	r.SSH = false
 	return r, nil
 }
 
@@ -80,8 +87,12 @@ func (r firewallRules) ruleset() (string, error) {
 		meta l4proto { icmp, ipv6-icmp } accept
 		ip6 saddr fe80::/10 udp dport 546 accept
 `)
-	if r.SSH {
-		b.WriteString("\t\ttcp dport 22 accept\n")
+	open := map[string]bool{}
+	for _, name := range r.Remote {
+		if s, ok := remoteServer(name); ok && !open[s.port] {
+			open[s.port] = true
+			fmt.Fprintf(&b, "\t\t%s dport %s accept\n", s.protocol, s.port)
+		}
 	}
 	if r.Discovery {
 		b.WriteString("\t\tudp dport 5353 ip daddr 224.0.0.251 accept\n\t\tudp dport 5353 ip6 daddr ff02::fb accept\n")
@@ -123,8 +134,6 @@ func (p firewall) Read(ctx context.Context) ([]Section, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, _ := p.h.Run(ctx, "", "systemctl", "show", "sshd.service", "--property=UnitFileState,ActiveState")
-	login := strings.Contains(out, "UnitFileState=enabled") || strings.Contains(out, "\nActiveState=active") || strings.HasPrefix(out, "ActiveState=active")
 	allowed := Section{ID: "allowed", Title: "Open ports", Help: "Programs here that other machines may reach", List: true, Export: true, Add: "add", KeyField: "name", Fields: portFields(),
 		Actions: []Action{{ID: "add", Title: "Open a port", Fields: append([]Field{{ID: "name", Title: "Name", Help: "What it is for", Kind: Text, Required: true}}, portFields()...)}}}
 	for _, a := range r.Allowed {
@@ -133,9 +142,8 @@ func (p firewall) Read(ctx context.Context) ([]Section, error) {
 	}
 	return []Section{
 		{ID: "protection", Title: "Protection", KeepWithin: 60, Export: true, Fields: []Field{
-			{ID: "enabled", Title: "Firewall", Help: "Blocks connections from other machines, except to the ports opened below", Kind: Switch},
-			{ID: "ssh", Title: "Remote login (SSH)", Help: "Users can log in from other machines with their password or key", Kind: Switch},
-		}, Records: single(Values{"enabled": SwitchValue(r.Enabled), "ssh": SwitchValue(login)})}, allowed}, nil
+			{ID: "enabled", Title: "Firewall", Help: "Blocks connections from other machines, except to the ports opened below and to the remote shells turned on", Kind: Switch},
+		}, Records: single(Values{"enabled": SwitchValue(r.Enabled)})}, allowed}, nil
 }
 
 func portFields() []Field {
@@ -172,7 +180,7 @@ func (p firewall) Apply(ctx context.Context, c Change) (undo *Request, err error
 	entry := allowedPort{c.Key, c.Values["ports"], c.Values["protocol"]}
 	switch {
 	case c.Section == "protection" && c.Action == "":
-		r.Enabled, r.SSH = c.Values["enabled"] == On, c.Values["ssh"] == On
+		r.Enabled = c.Values["enabled"] == On
 	case c.Section != "allowed":
 		return nil, wrongRequest(c)
 	case c.Action == "":
@@ -191,13 +199,6 @@ func (p firewall) Apply(ctx context.Context, c Change) (undo *Request, err error
 	}
 	if err = p.put(ctx, r); err != nil {
 		return nil, err
-	}
-	if c.Section == "protection" && c.Changed("ssh") {
-		change := "disable"
-		if r.SSH {
-			change = "enable"
-		}
-		_, err = p.h.Run(ctx, "", "systemctl", change, "--now", "sshd.service")
 	}
 	return undo, err
 }

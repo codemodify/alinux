@@ -136,7 +136,9 @@ func (p clock) Apply(ctx context.Context, c Change) (*Request, error) {
 	return nil, nil
 }
 
-// language is the language of programs and the keyboard of the terminal.
+// language is the keyboard of the terminal and of the disk's password. The system's
+// language is always English (the owner, 2026-12-22); a person's desktop speaks theirs
+// (speech.go).
 type language struct {
 	h *Host
 	// locks tells that the disk may be encrypted, with a keyboard layout of its own.
@@ -144,41 +146,26 @@ type language struct {
 }
 
 func (language) About() Area {
-	return Area{ID: "language", Title: "Language and keyboard", Help: "Language of programs, and keyboard layout"}
+	return Area{ID: "language", Title: "Keyboard of the machine", Help: "The keyboard before anyone logs in"}
 }
 
 const locale1, localePath = "org.freedesktop.locale1", "/org/freedesktop/locale1"
 
 func (p language) Read(ctx context.Context) ([]Section, error) {
-	var locale []string
 	var keymap string
-	if err := p.h.property(ctx, locale1, localePath, locale1+".Locale", &locale); err != nil {
-		return nil, err
-	}
 	if err := p.h.property(ctx, locale1, localePath, locale1+".VConsoleKeymap", &keymap); err != nil {
 		return nil, err
 	}
-	current := "C.UTF-8"
-	for _, v := range locale {
-		if v, ok := strings.CutPrefix(v, "LANG="); ok {
-			current = v
-		}
-	}
 	if keymap == "" {
 		keymap = "us"
-	}
-	locales, err := p.h.list(ctx, "list-locales", current)
-	if err != nil {
-		return nil, err
 	}
 	keymaps, err := p.h.list(ctx, "list-keymaps", keymap)
 	if err != nil {
 		return nil, err
 	}
-	return []Section{{ID: "language", Title: "Language and keyboard", Export: true, Fields: []Field{
-		{ID: "language", Title: "Language", Help: "Used from the next login", Kind: Choice, Required: true, Options: names.Languages(p.h.path("/"), locales)},
+	return []Section{{ID: "language", Title: "Keyboard of the machine", Help: "For the terminal and the disk's password, before anyone logs in", Export: true, Fields: []Field{
 		{ID: "keyboard", Title: "Keyboard", Kind: Choice, Required: true, Options: names.Keyboards(p.h.path("/"), keymaps)},
-	}, Records: single(Values{"language": current, "keyboard": keymap})}}, nil
+	}, Records: single(Values{"keyboard": keymap})}}, nil
 }
 
 // list asks localectl for its choices; current is always one of them.
@@ -195,17 +182,6 @@ func (h *Host) list(ctx context.Context, what, current string) ([]string, error)
 }
 
 func (p language) Apply(ctx context.Context, c Change) (*Request, error) {
-	if c.Changed("language") {
-		var locale []string
-		if err := p.h.property(ctx, locale1, localePath, locale1+".Locale", &locale); err != nil {
-			return nil, err
-		}
-		locale = slices.DeleteFunc(locale, func(v string) bool { return strings.HasPrefix(v, "LANG=") })
-		locale = append(locale, "LANG="+c.Values["language"])
-		if err := p.h.call(ctx, locale1, localePath, locale1+".SetLocale", []any{locale, false}); err != nil {
-			return nil, err
-		}
-	}
 	if c.Changed("keyboard") {
 		if err := p.h.call(ctx, locale1, localePath, locale1+".SetVConsoleKeyboard", []any{c.Values["keyboard"], "", true, false}); err != nil {
 			return nil, err

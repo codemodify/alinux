@@ -71,7 +71,7 @@ func TestPages(t *testing.T) {
 		}
 		return strings.Join(s, " ")
 	}
-	for id, want := range map[string]string{"monitors": "screens screen", "screens": "screens lock", "input": "mouse keys touchpad languages", "power": "power", "language": "language languages", "extra": "x"} {
+	for id, want := range map[string]string{"monitors": "screens screen", "screens": "screens lock", "input": "mouse keys touchpad languages", "power": "power", "language": "languages language", "extra": "x"} {
 		a, err := p.Read(ctx, id)
 		if err != nil {
 			t.Fatal(id, err)

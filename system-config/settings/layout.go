@@ -68,7 +68,7 @@ var Layout = []Group{
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}},
 		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, and less motion", From: []From{all("accessibility")}, Was: []string{"seeing"}},
-		{ID: "language", Title: "Language and region", Help: "Language of programs, keyboard layouts", From: []From{all("language"), only("input", "languages")}},
+		{ID: "language", Title: "Languages", Help: "The desktop's language, and the languages to type in. The system itself stays in English", From: []From{all("speech"), only("input", "languages"), all("language")}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{
 		{ID: "permissions", Title: "Permissions", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{only("apps", "access")}, Was: []string{"apps"}},
@@ -82,7 +82,8 @@ var Layout = []Group{
 		{ID: "groups", Title: "Groups", Help: "Groups of users, to share files and access among them", From: []From{all("groups")}},
 		{ID: "updates", Title: "Updates", Help: "New versions, going back, and extra system software", From: []From{all("updates")}},
 		{ID: "encryption", Title: "Disk encryption", Help: "Protects your files if the machine is lost", From: []From{all("encryption")}},
-		{ID: "firewall", Title: "Firewall and remote login", Help: "What other machines can reach here", From: []From{all("firewall")}},
+		{ID: "firewall", Title: "Firewall", Help: "What other machines can reach here", From: []From{all("firewall")}},
+		{ID: "remote", Title: "Remote Shell Terminal", Help: "Log in to this machine's terminal from another machine", From: []From{all("remote")}},
 		{ID: "services", Title: "Services", Help: "Background programs that start with the machine", From: []From{all("services")}},
 	}},
 	{ID: "sharing", Title: "Sharing"},

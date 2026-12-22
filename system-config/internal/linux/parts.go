@@ -19,7 +19,7 @@ func Machine(h *Host) []settings.Part {
 	if _, err := os.Stat("/usr/lib/bluetooth/bluetoothd"); err == nil { // a desktop brings Bluetooth; alinux alone has none
 		parts = append(parts, bluetooth{h})
 	}
-	parts = append(parts, clock{h}, language{h, hasProgram(diskTool)}, users{h}, groups{h}, power{h, hasProgram(diskTool)}, disks{h}, firewall{h}, services{h})
+	parts = append(parts, clock{h}, language{h, hasProgram(diskTool)}, users{h}, groups{h}, power{h, hasProgram(diskTool)}, disks{h}, firewall{h}, remote{h}, services{h})
 	if _, err := exec.LookPath("lpadmin"); err == nil {
 		parts = append(parts, printers{h, &foundPrinters{}})
 	}
@@ -49,6 +49,9 @@ func User(h *Host) []settings.Part {
 	if hasProgram(opener) {
 		parts = append(parts, defaults{h})
 	}
+	if d != nil && hasProgram("localedef") {
+		parts = append(parts, speech{h: h, config: userConfig(), data: userData()})
+	}
 	parts = append(parts, newOwnDevices(h, d))
 	// Sound comes with a desktop; alinux alone has none.
 	if hasProgram("pw-dump") && hasProgram("wpctl") {
@@ -67,4 +70,13 @@ func userConfig() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".config")
+}
+
+// userData is the folder of the user's own data, XDG_DATA_HOME.
+func userData() string {
+	if c := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(c) {
+		return c
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "share")
 }
