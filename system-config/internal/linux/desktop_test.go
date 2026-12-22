@@ -24,7 +24,7 @@ func (d *fakeDesktop) screens(context.Context) ([]screen, error) { return slices
 func (d *fakeDesktop) input(context.Context) (input, error)      { return d.in, nil }
 func (d *fakeDesktop) idles() bool                               { return true }
 func (d *fakeDesktop) animates() bool                            { return true }
-func (d *fakeDesktop) wallpapers() bool                          { return true }
+func (d *fakeDesktop) draws() bool                               { return true }
 func (d *fakeDesktop) show(_ context.Context, all, now wanted, _ bool) error {
 	d.saved, d.shown = all, append(d.shown, now)
 	if d.fail != nil && (now.Input != nil || now.Screens != nil) {
@@ -129,7 +129,7 @@ func TestMouse(t *testing.T) {
 	d, s := desk(t)
 	p := pointer{s.h, d}
 	d.in = input{RepeatRate: 25, RepeatDelay: 600}
-	if sections, _ := p.Read(ctx); len(sections) != 2 {
+	if sections, _ := p.Read(ctx); len(sections) != 3 || sections[2].ID != "cursor" {
 		t.Fatal("a touchpad without one", sections)
 	}
 	d.in.touchpad = true
@@ -231,5 +231,21 @@ func TestIdle(t *testing.T) {
 	}
 	if err = apply(t, p, Request{Section: "lock", Values: Values{"lock_after": "5"}}); err == nil || h.read("config/system-config/hypridle.conf") != text {
 		t.Fatal("refused rules stay", err)
+	}
+}
+
+// The pointer's size goes with the rest of the mouse's settings.
+func TestPointerSize(t *testing.T) {
+	d, s := desk(t)
+	p := pointer{s.h, d}
+	d.in = input{RepeatRate: 25, RepeatDelay: 600}
+	if err := apply(t, p, Request{Section: "cursor", Values: Values{"size": "2"}}); err != nil {
+		t.Fatal(err)
+	}
+	if d.saved.Input == nil || d.saved.Input.PointerSize != 2 || d.saved.Input.RepeatRate != 25 {
+		t.Fatalf("shown %+v", d.saved.Input)
+	}
+	if apply(t, p, Request{Section: "cursor", Values: Values{"size": "9"}}) == nil {
+		t.Fatal("a size that is not offered was taken")
 	}
 }

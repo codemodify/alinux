@@ -88,8 +88,8 @@ func (d direct) input(ctx context.Context) (input, error) {
 func (direct) idles() bool { return true }
 
 // Its effects are among its settings too.
-func (direct) animates() bool   { return true }
-func (direct) wallpapers() bool { return true }
+func (direct) animates() bool { return true }
+func (direct) draws() bool    { return true }
 
 func (d direct) show(ctx context.Context, all, now wanted, _ bool) error {
 	if _, err := d.talk(ctx, map[string]wanted{"set": all}); err != nil {
@@ -112,7 +112,7 @@ func (r running) screens(ctx context.Context) ([]screen, error) { return r.now()
 func (r running) input(ctx context.Context) (input, error)      { return r.now().input(ctx) }
 func (r running) idles() bool                                   { return r.now().idles() }
 func (r running) animates() bool                                { return r.now().animates() }
-func (r running) wallpapers() bool                              { return r.now().wallpapers() }
+func (r running) draws() bool                                   { return r.now().draws() }
 func (r running) show(ctx context.Context, all, now wanted, replace bool) error {
 	return r.now().show(ctx, all, now, replace)
 }

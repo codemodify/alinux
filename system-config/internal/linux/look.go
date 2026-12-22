@@ -116,7 +116,7 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 	if p.style {
 		all = append(all, p.fonts(ctx))
 	}
-	if p.d != nil && p.d.wallpapers() {
+	if p.d != nil && p.d.draws() {
 		s, err := p.wallpaper()
 		if err != nil {
 			return nil, err
@@ -281,7 +281,7 @@ func (p look) wallpaper() (Section, error) {
 }
 
 func (p look) applyWallpaper(ctx context.Context, c Change) (*Request, error) {
-	if p.d == nil || !p.d.wallpapers() {
+	if p.d == nil || !p.d.draws() {
 		return nil, Errorf("", "this desktop has no wallpaper to set")
 	}
 	var w wallpaper

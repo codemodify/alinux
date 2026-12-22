@@ -304,11 +304,22 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 		{ID: "rate", Title: "Repeats in a second", Kind: Number, Min: 1, Max: 100, Required: true},
 		{ID: "numlock", Title: "Num Lock at start", Kind: Switch},
 	}, Records: single(Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)})})
+	if p.d.draws() {
+		size := "1"
+		if i.PointerSize > 1 {
+			size = strconv.FormatFloat(i.PointerSize, 'f', -1, 64)
+		}
+		out = append(out, Section{ID: "cursor", Title: "Pointer", Export: true, Fields: []Field{
+			{ID: "size", Title: "Size", Help: "Programs that draw a pointer of their own keep theirs", Kind: Choice, Required: true, Options: pointerSizes}},
+			Records: single(Values{"size": size})})
+	}
 	if len(i.known) > 0 {
 		out = append(out, i.languages())
 	}
 	return out, nil
 }
+
+var pointerSizes = Titled("1", "Usual", "1.5", "Large", "2", "Larger", "3", "Very large")
 
 // languages are those to type in, besides the machine's keyboard.
 func (i input) languages() Section {
@@ -361,6 +372,11 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 		i.PadTap, i.PadNatural, i.PadQuiet = on("tap"), on("natural"), on("quiet")
 	case "keys":
 		i.RepeatDelay, i.RepeatRate, i.NumLock = number("delay"), number("rate"), on("numlock")
+	case "cursor":
+		if _, ok := FindOption(pointerSizes, c.Values["size"]); !ok || !p.d.draws() {
+			return nil, wrongRequest(c)
+		}
+		i.PointerSize, _ = strconv.ParseFloat(c.Values["size"], 64)
 	default:
 		return nil, wrongRequest(c)
 	}

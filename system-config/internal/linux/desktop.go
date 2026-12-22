@@ -28,8 +28,9 @@ type desktop interface {
 	idles() bool
 	// animates reports whether it has effects, such as windows that fade in.
 	animates() bool
-	// wallpapers reports whether it can be told what to show behind the windows.
-	wallpapers() bool
+	// draws reports whether it draws what is behind the windows and the pointer, as
+	// clinux's display does, so that they can be set.
+	draws() bool
 	// show makes now so at once, and all of it at every later start.
 	show(ctx context.Context, all, now wanted, replace bool) error
 }
@@ -69,6 +70,8 @@ type input struct {
 	RepeatRate  int     `json:"repeat_rate"`
 	RepeatDelay int     `json:"repeat_delay"`
 	NumLock     bool    `json:"num_lock"`
+	// PointerSize is how much larger than usual the pointer is: 0 or 1 is usual.
+	PointerSize float64 `json:"pointer_size,omitempty"`
 	// Languages can be typed in besides those of the machine's keyboard.
 	Languages []string `json:"languages,omitempty"`
 

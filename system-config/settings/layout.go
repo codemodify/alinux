@@ -59,6 +59,7 @@ var Layout = []Group{
 	}},
 	{ID: "desktop", Title: "Desktop", Pages: []Page{
 		{ID: "theme", Title: "Theme", Help: "Dark or light windows", From: []From{only("look", "style")}, Was: []string{"look"}},
+		{ID: "cursor", Title: "Pointer", Help: "The size of the mouse pointer", From: []From{only("input", "cursor")}},
 		{ID: "fonts", Title: "Fonts", Help: "Size of text, and its faces", From: []From{only("look", "fonts")}},
 		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}},
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}},
