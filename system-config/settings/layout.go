@@ -1,0 +1,124 @@
+package settings
+
+import "slices"
+
+// Group is a heading of pages, such as Hardware.
+type Group struct {
+	ID    string
+	Title string
+	Pages []Page
+}
+
+// Page is what an interface shows as one page: the sections of one or more areas,
+// in order. The areas stay as the engines know them; a page only gathers them.
+type Page struct {
+	ID    string
+	Title string
+	Help  string
+	From  []From
+	// Was are the IDs it had before, still understood: "screens" for Monitors.
+	Was []string
+}
+
+// From is an area a page shows; only some of its sections, if Sections is set, or
+// all but some, if Except is set.
+type From struct {
+	Area     string
+	Sections []string
+	Except   []string
+}
+
+// Shows says whether the page shows this section of the area.
+func (f From) Shows(section string) bool {
+	if len(f.Sections) > 0 {
+		return slices.Contains(f.Sections, section)
+	}
+	return !slices.Contains(f.Except, section)
+}
+
+func all(area string) From                        { return From{Area: area} }
+func only(area string, sections ...string) From   { return From{Area: area, Sections: sections} }
+func except(area string, sections ...string) From { return From{Area: area, Except: sections} }
+
+// Layout is how the settings are grouped, in the order shown (the owner, 2026-12-22):
+// what a person looks for first, by what it is about; the machine's inner workings
+// last. A group or a page with nothing on this machine is left out.
+var Layout = []Group{
+	{ID: "hardware", Title: "Hardware", Pages: []Page{
+		{ID: "keyboard", Title: "Keyboard", Help: "Key repeat and Num Lock", From: []From{only("input", "keys")}},
+		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
+		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
+		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen")}, Was: []string{"screens"}},
+		{ID: "network", Title: "Network", Help: "Wi-Fi, cable and addresses", From: []From{all("network")}},
+		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}},
+		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}},
+		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}},
+		{ID: "devices", Title: "USB and devices", Help: "What is plugged in, and settings kept for each device", From: []From{only("hardware", "usb"), all("devices")}},
+		{ID: "printers", Title: "Printers", Help: "Printers on the network and on USB", From: []From{all("printers")}},
+		{ID: "power", Title: "Power", Help: "Battery, sleep, restart, hibernation", From: []From{except("power", "screen")}},
+	}},
+	{ID: "desktop", Title: "Desktop", Pages: []Page{
+		{ID: "theme", Title: "Theme", Help: "Dark or light windows", From: []From{only("look", "style")}, Was: []string{"look"}},
+		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}},
+		{ID: "lock", Title: "Lock screen", Help: "Lock the screen now", From: []From{only("screens", "lock")}},
+	}},
+	{ID: "apps", Title: "Apps", Pages: []Page{
+		{ID: "apps", Title: "App access", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{all("apps")}},
+	}},
+	{ID: "accessibility", Title: "Accessibility"},
+	{ID: "language", Title: "Language and region", Pages: []Page{
+		{ID: "language", Title: "Language and region", Help: "Language of programs, keyboard layouts", From: []From{all("language"), only("input", "languages")}},
+	}},
+	{ID: "time", Title: "Date and time", Pages: []Page{
+		{ID: "time", Title: "Date and time", Help: "Time zone and clock", From: []From{all("time")}},
+	}},
+	{ID: "accounts", Title: "Accounts", Pages: []Page{
+		{ID: "users", Title: "Users", Help: "Who can log in, and who may change the machine", From: []From{all("users")}},
+	}},
+	{ID: "security", Title: "Security and privacy", Pages: []Page{
+		{ID: "firewall", Title: "Firewall and remote login", Help: "What other machines can reach here", From: []From{all("firewall")}},
+		{ID: "encryption", Title: "Disk encryption", Help: "Protects your files if the machine is lost", From: []From{all("encryption")}},
+	}},
+	{ID: "sharing", Title: "Sharing"},
+	{ID: "updates", Title: "Updates", Pages: []Page{
+		{ID: "updates", Title: "System", Help: "New versions, going back, and extra system software", From: []From{all("updates")}},
+	}},
+	{ID: "advanced", Title: "Advanced", Pages: []Page{
+		{ID: "services", Title: "Services", Help: "Background programs that start with the machine", From: []From{all("services")}},
+	}},
+	{ID: "about", Title: "About this machine", Pages: []Page{
+		{ID: "about", Title: "About this machine", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
+	}},
+}
+
+// PageOf finds a page by its ID or one it had, with its group.
+func PageOf(id string) (Group, Page, bool) {
+	for _, g := range Layout {
+		for _, p := range g.Pages {
+			if p.ID == id {
+				return g, p, true
+			}
+		}
+	}
+	for _, g := range Layout {
+		for _, p := range g.Pages {
+			if slices.Contains(p.Was, id) {
+				return g, p, true
+			}
+		}
+	}
+	return Group{}, Page{}, false
+}
+
+// Placed says whether some page shows the area: an area no page names is shown as
+// it is, after the pages, so that nothing an engine has goes missing.
+func Placed(area string) bool {
+	for _, g := range Layout {
+		for _, p := range g.Pages {
+			if slices.ContainsFunc(p.From, func(f From) bool { return f.Area == area }) {
+				return true
+			}
+		}
+	}
+	return false
+}

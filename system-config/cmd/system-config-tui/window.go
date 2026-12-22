@@ -11,6 +11,7 @@ import (
 	"github.com/codemodify/alinux/system-config/form"
 	"github.com/codemodify/alinux/system-config/rpc"
 	"github.com/codemodify/alinux/system-config/settings"
+	colors "goframework.io/terminal-colors"
 	ui "goframework.io/terminal-ui"
 	widgets "goframework.io/terminal-ui-widgets"
 )
@@ -21,6 +22,7 @@ type window struct {
 	app     *ui.App
 	root    *ui.Flex
 	areas   []settings.Area
+	rows    []row // the list: the groups' headings and the pages
 	list    *widgets.List
 	page    *ui.Flex
 	scroll  *widgets.ScrollView
@@ -31,13 +33,50 @@ type window struct {
 	waiting bool   // the question whether to keep a change shows
 }
 
+// row is a line of the list: a page, or a group's heading (area is -1).
+type row struct {
+	title string
+	area  int
+}
+
+// sidebar lists the pages under their groups' headings. A group of one page of the
+// same name needs no heading.
+func sidebar(areas []settings.Area) []row {
+	var rows []row
+	for i, a := range areas {
+		if a.Group != "" && (i == 0 || areas[i-1].Group != a.Group) {
+			alone := (i+1 == len(areas) || areas[i+1].Group != a.Group) && a.Title == a.GroupTitle
+			if !alone {
+				rows = append(rows, row{a.GroupTitle, -1})
+			}
+		}
+		rows = append(rows, row{a.Title, i})
+	}
+	return rows
+}
+
 func newWindow() *window {
 	w := &window{page: ui.Column(), status: widgets.NewLabel("")}
-	w.list = widgets.NewList(0, func(p *ui.Painter, i int, style ui.Style) { p.Text(1, 0, w.areas[i].Title, style) })
+	w.list = widgets.NewList(0, func(p *ui.Painter, i int, style ui.Style) {
+		if r := w.rows[i]; r.area < 0 {
+			style.Attributes |= colors.Faint
+			p.Text(0, 0, r.title, style)
+		} else {
+			p.Text(2, 0, r.title, style)
+		}
+	})
 	w.list.SetName("areas")
 	w.list.SetWidth(ui.Cells(28))
 	w.list.SetBorder(true, "Settings")
-	w.list.OnSelect(func(i int) { w.show(w.areas[i].ID) })
+	w.list.OnSelect(func(i int) {
+		// A heading shows its group's first page.
+		for ; i < len(w.rows); i++ {
+			if a := w.rows[i].area; a >= 0 {
+				w.show(w.areas[a].ID)
+				return
+			}
+		}
+	})
 	w.list.OnActivate(func(int) { w.enterPage() })
 	w.page.SetGap(1)
 	w.scroll = widgets.NewScrollView(w.page)
@@ -73,8 +112,8 @@ func (w *window) start() {
 				w.message(err.Error(), settings.Area{Title: "Settings"})
 				return
 			}
-			w.areas = areas
-			w.list.SetCount(len(areas))
+			w.areas, w.rows = areas, sidebar(areas)
+			w.list.SetCount(len(w.rows))
 			w.list.SetSelected(0)
 			w.list.Focus()
 			if w.current == "" {

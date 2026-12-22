@@ -148,10 +148,13 @@ type Section struct {
 }
 
 type Area struct {
-	ID       string    `json:"id"`
-	Title    string    `json:"title"`
-	Help     string    `json:"help,omitempty"`
-	Sections []Section `json:"sections,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Help  string `json:"help,omitempty"`
+	// Group is the heading it is shown under, from Layout; "" for none.
+	Group      string    `json:"group,omitempty"`
+	GroupTitle string    `json:"group_title,omitempty"`
+	Sections   []Section `json:"sections,omitempty"`
 }
 
 // Request changes the values of a record, or runs an action when Action is set.

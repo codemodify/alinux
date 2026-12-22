@@ -105,8 +105,19 @@ func (c *cli) show(what string) error {
 		if err != nil || c.flags.JSON {
 			return errors.Join(err, c.json(all))
 		}
-		for _, a := range all {
-			c.printf("%s  %s\n", pad(a.ID, 10), a.Help)
+		group := ""
+		for i, a := range all {
+			if a.GroupTitle != group || i == 0 {
+				if group = a.GroupTitle; group == "" {
+					group = "Other"
+				}
+				if i > 0 {
+					c.printf("\n")
+				}
+				c.printf("%s\n", group)
+				group = a.GroupTitle
+			}
+			c.printf("  %s  %s\n", pad(a.ID, 11), a.Help)
 		}
 		c.printf("\nsystem-config show AREA shows its settings; system-config --help shows the rest.\n")
 		return nil

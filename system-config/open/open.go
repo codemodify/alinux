@@ -40,7 +40,7 @@ func Settings(ask Ask) (rpc.Service, error) {
 		return nil, err
 	}
 	machine := rpc.Remote{Path: rpc.Socket, Ask: ask}
-	return rpc.Both{Machine: machine, User: own}, nil
+	return rpc.Pages{Service: rpc.Both{Machine: machine, User: own}}, nil
 }
 
 // user is the user's settings service. Where none runs, as for root or before a
