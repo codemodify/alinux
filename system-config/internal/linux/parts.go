@@ -44,7 +44,7 @@ func User(h *Host) []settings.Part {
 		parts = append(parts, look{h: h, d: d, style: true, config: userConfig()})
 	}
 	if hasProgram("clinux-shell") {
-		parts = append(parts, notices{h: h, config: userConfig()})
+		parts = append(parts, notices{h: h, config: userConfig()}, seeing{h: h, config: userConfig()})
 	}
 	parts = append(parts, newOwnDevices(h, d))
 	// Sound comes with a desktop; alinux alone has none.

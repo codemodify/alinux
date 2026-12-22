@@ -69,7 +69,9 @@ var Layout = []Group{
 	{ID: "apps", Title: "Apps", Pages: []Page{
 		{ID: "apps", Title: "App access", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{all("apps")}},
 	}},
-	{ID: "accessibility", Title: "Accessibility"},
+	{ID: "accessibility", Title: "Accessibility", Pages: []Page{
+		{ID: "seeing", Title: "Seeing", Help: "High contrast, and less motion", From: []From{all("accessibility")}},
+	}},
 	{ID: "language", Title: "Language and region", Pages: []Page{
 		{ID: "language", Title: "Language and region", Help: "Language of programs, keyboard layouts", From: []From{all("language"), only("input", "languages")}},
 	}},

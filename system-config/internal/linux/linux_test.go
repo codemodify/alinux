@@ -769,3 +769,28 @@ func TestNotices(t *testing.T) {
 		t.Fatal("an app never seen was taken")
 	}
 }
+
+func TestAccess(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/goframework-desktop-ui/look.json": `{"theme": "breeze6", "textScale": 1.25}`}, nil)
+	p := seeing{h: h, config: "/home/a/.config"}
+	if err := apply(t, p, Request{Section: "seeing", Values: Values{"contrast": On, "motion": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if a := p.prefs(); !a.Contrast || !a.ReduceMotion {
+		t.Fatalf("%+v", a)
+	}
+	l := look{h: h, config: "/home/a/.config"}.lookValues()
+	if string(l["reduceMotion"]) != "true" || string(l["textScale"]) != "1.25" {
+		t.Fatal("look:", l)
+	}
+	if err := apply(t, p, Request{Section: "seeing", Values: Values{"contrast": On, "motion": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if l = (look{h: h, config: "/home/a/.config"}).lookValues(); l["reduceMotion"] != nil || string(l["textScale"]) != "1.25" {
+		t.Fatal("look:", l)
+	}
+	sections, _ := p.Read(ctx)
+	if v := sections[0].Records[0].Values; v["contrast"] != On || v["motion"] != Off {
+		t.Fatal(v)
+	}
+}
