@@ -922,3 +922,23 @@ func TestNightLight(t *testing.T) {
 		t.Fatal("not off:", err, d.saved.Night)
 	}
 }
+
+func TestAccent(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/clinux/appearance.json": `{"other": 1}`}, nil)
+	p := look{h: h, accent: true, config: "/home/a/.config"}
+	if v := p.accentSection().Records[0].Values["color"]; v != "" {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "accent", Values: Values{"color": "#3a944a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if a := p.appearance(); string(a["accent"]) != `"#3a944a"` || string(a["other"]) != "1" {
+		t.Fatal(a)
+	}
+	if apply(t, p, Request{Section: "accent", Values: Values{"color": "#123456"}}) == nil {
+		t.Fatal("a colour not offered was taken")
+	}
+	if err := apply(t, p, Request{Section: "accent", Values: Values{"color": ""}}); err != nil || p.appearance()["accent"] != nil {
+		t.Fatal(err, p.appearance())
+	}
+}

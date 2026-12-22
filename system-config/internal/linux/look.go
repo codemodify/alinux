@@ -23,6 +23,7 @@ type look struct {
 	h      *Host
 	d      desktop
 	style  bool   // there is a desktop to draw dark or light
+	accent bool   // the desktop's portal gives apps an accent colour (clinux's shell)
 	config string // the user's settings folder, XDG_CONFIG_HOME
 }
 
@@ -106,6 +107,9 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 			Fields: []Field{{ID: "style", Title: "Windows", Help: "Programs with a look of their own may not follow",
 				Kind: Choice, Required: true, Options: Titled("dark", "Dark", "light", "Light")}},
 			Records: []Record{{Values: Values{"style": style}}}})
+	}
+	if p.accent {
+		all = append(all, p.accentSection())
 	}
 	if p.d != nil && p.d.animates() {
 		s, err := p.effects()
@@ -397,6 +401,9 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section == "night" {
 		return p.applyNight(ctx, c)
 	}
+	if c.Section == "accent" {
+		return nil, p.applyAccent(c)
+	}
 	if c.Section == "wallpaper" {
 		return p.applyWallpaper(ctx, c)
 	}
@@ -429,4 +436,48 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	four := p.h.read(p.gtkFile("4.0"))
 	return nil, p.h.write(p.gtkFile("4.0"), withValues(four, values[:1]), 0o644)
+}
+
+// accents are the colours apps may draw what is chosen and pressed in.
+var accents = Titled("", "The theme's own", "#3584e4", "Blue", "#2190a4", "Teal", "#3a944a", "Green", "#c88800", "Yellow",
+	"#ed5b00", "Orange", "#e62d42", "Red", "#d56199", "Pink", "#9141ac", "Purple", "#6f8396", "Slate")
+
+// appearanceFile is the person's look of the desktop that clinux's portal serves to apps.
+func (p look) appearanceFile() string { return filepath.Join(p.config, "clinux", "appearance.json") }
+
+func (p look) appearance() map[string]json.RawMessage {
+	all := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(p.h.read(p.appearanceFile())), &all)
+	return all
+}
+
+// accentSection is the colour of what is chosen and pressed, in apps that follow the
+// desktop's (goframework, GTK, Qt and browsers through the portal).
+func (p look) accentSection() Section {
+	var now string
+	json.Unmarshal(p.appearance()["accent"], &now)
+	if _, ok := FindOption(accents, now); !ok {
+		now = ""
+	}
+	return Section{ID: "accent", Title: "Accent colour", Help: "What is chosen and pressed, in apps that follow the desktop", Export: true, Fields: []Field{
+		{ID: "color", Title: "Accent colour", Kind: Choice, Options: accents}}, Records: single(Values{"color": now})}
+}
+
+func (p look) applyAccent(c Change) error {
+	color := c.Values["color"]
+	if _, ok := FindOption(accents, color); !ok {
+		return Errorf("color", "choose a colour")
+	}
+	all := p.appearance()
+	if color == "" {
+		delete(all, "accent")
+	} else {
+		b, _ := json.Marshal(color)
+		all["accent"] = b
+	}
+	text, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	return p.h.write(p.appearanceFile(), string(text)+"\n", 0o600)
 }
