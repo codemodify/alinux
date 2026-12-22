@@ -700,3 +700,47 @@ func TestWallpaper(t *testing.T) {
 		t.Fatalf("the desktop's own again: %+v %v", d.saved.Wallpaper, err)
 	}
 }
+
+// Fonts are kept in the look every goframework program follows, the rest of it kept.
+func TestFonts(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/goframework-desktop-ui/look.json": `{"version": 2, "theme": "breeze6", "followDesktop": true}`},
+		map[string]string{"fc-list : family": "DejaVu Sans,DejaVu Sans Book\nInter\nDejaVu Sans Mono\n", "fc-list :spacing=mono family": "DejaVu Sans Mono\n"})
+	p := look{h: h, style: true, config: "/home/a/.config"}
+	fonts := func() Values {
+		sections, err := p.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range sections {
+			if s.ID == "fonts" {
+				return s.Records[0].Values
+			}
+		}
+		t.Fatal("no fonts")
+		return nil
+	}
+	if v := fonts(); v["size"] != "1" || v["ui"] != "" || v["mono"] != "" {
+		t.Fatal("not the theme's own at first:", v)
+	}
+	if err := apply(t, p, Request{Section: "fonts", Values: Values{"size": "1.25", "ui": "Inter", "mono": "DejaVu Sans Mono"}}); err != nil {
+		t.Fatal(err)
+	}
+	file := h.read("/home/a/.config/goframework-desktop-ui/look.json")
+	for _, want := range []string{`"textScale": 1.25`, `"fontUI": "Inter"`, `"fontMono": "DejaVu Sans Mono"`, `"theme": "breeze6"`, `"followDesktop": true`} {
+		if !strings.Contains(file, want) {
+			t.Fatalf("no %s in\n%s", want, file)
+		}
+	}
+	if v := fonts(); v["size"] != "1.25" || v["ui"] != "Inter" || v["mono"] != "DejaVu Sans Mono" {
+		t.Fatal("not read back:", v)
+	}
+	if apply(t, p, Request{Section: "fonts", Values: Values{"size": "1", "ui": "Comic Sans"}}) == nil {
+		t.Fatal("a font that is not there was taken")
+	}
+	if err := apply(t, p, Request{Section: "fonts", Values: Values{"size": "1", "ui": "", "mono": ""}}); err != nil {
+		t.Fatal(err)
+	}
+	if file = h.read("/home/a/.config/goframework-desktop-ui/look.json"); strings.Contains(file, "textScale") || strings.Contains(file, "fontUI") {
+		t.Fatalf("the theme's own again still says\n%s", file)
+	}
+}

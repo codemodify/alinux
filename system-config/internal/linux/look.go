@@ -2,10 +2,12 @@ package linux
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -111,6 +113,9 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		}
 		all = append(all, s)
 	}
+	if p.style {
+		all = append(all, p.fonts(ctx))
+	}
 	if p.d != nil && p.d.wallpapers() {
 		s, err := p.wallpaper()
 		if err != nil {
@@ -119,6 +124,102 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		all = append(all, s)
 	}
 	return all, nil
+}
+
+// lookFile is the look every goframework program follows, the person's own: its theme,
+// text size and fonts. Sandboxed apps read it too.
+func (p look) lookFile() string {
+	return filepath.Join(p.config, "goframework-desktop-ui", "look.json")
+}
+
+// sizes of text, as factors of the theme's own.
+var sizes = Titled("1", "As the theme has it", "1.1", "A little larger", "1.25", "Larger", "1.5", "Much larger", "0.9", "Smaller")
+
+// families are the names of the fonts installed, mono ones alone if asked.
+func (p look) families(ctx context.Context, mono bool) []Option {
+	pattern := ":"
+	if mono {
+		pattern = ":spacing=mono"
+	}
+	out, err := p.h.Run(ctx, "", "fc-list", pattern, "family")
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		name, _, _ := strings.Cut(line, ",")
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	options := []Option{{Value: "", Title: "The theme's own"}}
+	for _, n := range names {
+		options = append(options, Option{Value: n, Title: n})
+	}
+	return options
+}
+
+// lookValues is the look file as it is, every key kept.
+func (p look) lookValues() map[string]json.RawMessage {
+	all := map[string]json.RawMessage{}
+	json.Unmarshal([]byte(p.h.read(p.lookFile())), &all)
+	return all
+}
+
+// fonts is the section about the size and the faces of text in programs.
+func (p look) fonts(ctx context.Context) Section {
+	now := p.lookValues()
+	text := func(key string) string {
+		var s string
+		json.Unmarshal(now[key], &s)
+		return s
+	}
+	size := "1"
+	var scale float64
+	if json.Unmarshal(now["textScale"], &scale) == nil && scale > 0 {
+		size = strconv.FormatFloat(scale, 'f', -1, 64)
+	}
+	return Section{ID: "fonts", Title: "Fonts", Help: "In programs made with goframework, the desktop's own among them", Export: true, Fields: []Field{
+		{ID: "size", Title: "Size of text", Kind: Choice, Required: true, Options: sizes},
+		{ID: "ui", Title: "Text", Kind: Choice, Options: p.families(ctx, false)},
+		{ID: "mono", Title: "Text of the same width", Help: "For code and terminals", Kind: Choice, Options: p.families(ctx, true)},
+	}, Records: single(Values{"size": size, "ui": text("fontUI"), "mono": text("fontMono")})}
+}
+
+func (p look) applyFonts(ctx context.Context, c Change) error {
+	if _, ok := FindOption(sizes, c.Values["size"]); !ok {
+		return Errorf("size", "choose a size")
+	}
+	for field, mono := range map[string]bool{"ui": false, "mono": true} {
+		if v := c.Values[field]; v != "" {
+			if _, ok := FindOption(p.families(ctx, mono), v); !ok {
+				return Errorf(field, "this font is not installed")
+			}
+		}
+	}
+	all := p.lookValues()
+	set := func(key string, value any, none bool) {
+		if none {
+			delete(all, key)
+			return
+		}
+		b, _ := json.Marshal(value)
+		all[key] = b
+	}
+	scale, _ := strconv.ParseFloat(c.Values["size"], 64)
+	set("textScale", scale, scale == 1)
+	set("fontUI", c.Values["ui"], c.Values["ui"] == "")
+	set("fontMono", c.Values["mono"], c.Values["mono"] == "")
+	if _, ok := all["theme"]; !ok { // a file of its own must name a theme
+		all["theme"] = json.RawMessage(`"breeze6"`)
+		all["followDesktop"] = json.RawMessage("true")
+	}
+	text, err := json.MarshalIndent(all, "", "  ")
+	if err != nil {
+		return err
+	}
+	return p.h.write(p.lookFile(), string(text)+"\n", 0o600)
 }
 
 // backgrounds is where pictures for behind the windows come with the system.
@@ -239,6 +340,9 @@ func (p look) effects() (Section, error) {
 }
 
 func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Section == "fonts" {
+		return nil, p.applyFonts(ctx, c)
+	}
 	if c.Section == "wallpaper" {
 		return p.applyWallpaper(ctx, c)
 	}
