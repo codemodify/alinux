@@ -27,7 +27,7 @@ func tellFullDisk(ctx context.Context, home string) func(vfs.Usage) bool {
 		}
 		var id uint32
 		err = bus.Object(notices, "/org/freedesktop/Notifications").Call(ctx, notices+".Notify",
-			"system-config", uint32(0), "drive-harddisk", "The disk is nearly full",
+			"Settings", uint32(0), "preferences-system", "The disk is nearly full",
 			linux.SpaceText(u)+". Make room in your files, or updates and apps may stop working.",
 			[]string{"default", "Show files", "files", "Show files"},
 			map[string]dbus.Variant{"urgency": dbus.MakeVariant(byte(2))}, int32(0)).Store(&id)

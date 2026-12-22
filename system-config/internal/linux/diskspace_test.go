@@ -27,4 +27,10 @@ func TestLowSpace(t *testing.T) {
 	if got := SpaceText(vfs.Usage{Total: 51 * g, Available: 1200e6}); got != "1.2 GB free of 51 GB" {
 		t.Errorf("SpaceText: %q", got)
 	}
+	if got := SpaceText(vfs.Usage{Total: 54 * g, Available: 300e6}); got != "300 MB free of 54 GB" {
+		t.Errorf("SpaceText: %q", got)
+	}
+	if got := SpaceText(vfs.Usage{Total: 54 * g}); got != "nothing free of 54 GB" {
+		t.Errorf("SpaceText: %q", got)
+	}
 }

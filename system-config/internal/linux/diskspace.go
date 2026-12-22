@@ -38,6 +38,12 @@ func SpaceText(u vfs.Usage) string {
 }
 
 func gigabytes(n int64) string {
+	if n < 1e6 {
+		return "nothing"
+	}
+	if n < 1e9 {
+		return fmt.Sprintf("%d MB", n/1e6)
+	}
 	if n < 10e9 {
 		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
 	}
