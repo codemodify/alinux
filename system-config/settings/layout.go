@@ -68,6 +68,8 @@ var Layout = []Group{
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{
 		{ID: "apps", Title: "App access", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{all("apps")}},
+		{ID: "defaults", Title: "Default apps", Help: "The apps that open links and files of each kind", From: []From{all("defaults")}},
+		{ID: "login", Title: "Apps at login", Help: "The apps that start with the desktop", From: []From{all("login")}},
 	}},
 	{ID: "accessibility", Title: "Accessibility", Pages: []Page{
 		{ID: "seeing", Title: "Seeing", Help: "High contrast, and less motion", From: []From{all("accessibility")}},

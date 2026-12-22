@@ -794,3 +794,69 @@ func TestAccess(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestDefaults(t *testing.T) {
+	h, calls := host(t, nil, map[string]string{
+		"clinux-open mime query apps x-scheme-handler/https":    "firefox.desktop\tFirefox\nchromium.desktop\tChromium\n",
+		"clinux-open mime query default x-scheme-handler/https": "firefox.desktop\n",
+		"clinux-open mime query apps image/png":                 "viewer.desktop\tImage viewer\n",
+		"clinux-open mime query default image/png":              "viewer.desktop\n",
+	})
+	p := defaults{h}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections[0].Fields) != 2 || sections[0].Fields[0].ID != "browser" || sections[0].Records[0].Values["browser"] != "firefox.desktop" {
+		t.Fatal(sections, err)
+	}
+	*calls = nil
+	if err = apply(t, p, Request{Section: "apps", Values: Values{"browser": "chromium.desktop", "pictures": "viewer.desktop"}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "clinux-open mime default chromium.desktop x-scheme-handler/https x-scheme-handler/http text/html") ||
+		slices.ContainsFunc(*calls, func(c string) bool { return strings.Contains(c, "default viewer") }) {
+		t.Fatal(*calls)
+	}
+	if apply(t, p, Request{Section: "apps", Values: Values{"browser": "gone.desktop"}}) == nil {
+		t.Fatal("an app not installed was taken")
+	}
+}
+
+func TestAtLogin(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		"/etc/xdg/autostart/tray.desktop":      "[Desktop Entry]\nType=Application\nName=Tray\nExec=tray\n",
+		"/home/a/.config/autostart/me.desktop": "[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n[Desktop Action x]\nExec=x\n",
+	}, nil)
+	p := atLogin{h: h, config: "/home/a/.config"}
+	starts := func() map[string]string {
+		sections, _ := p.Read(ctx)
+		out := map[string]string{}
+		for _, r := range sections[0].Records {
+			out[r.Title] = r.Values["start"]
+		}
+		return out
+	}
+	if s := starts(); s["Tray"] != On || s["Mine"] != On || len(s) != 2 {
+		t.Fatal(s)
+	}
+	for _, key := range []string{"tray.desktop", "me.desktop"} {
+		if err := apply(t, p, Request{Section: "apps", Key: key, Values: Values{"start": Off}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := starts(); s["Tray"] != Off || s["Mine"] != Off {
+		t.Fatal(s)
+	}
+	if mine := h.read("/home/a/.config/autostart/me.desktop"); !strings.Contains(mine, "Exec=mine\nHidden=true\n[Desktop Action x]") {
+		t.Fatalf("%q", mine)
+	}
+	for _, key := range []string{"tray.desktop", "me.desktop"} {
+		if err := apply(t, p, Request{Section: "apps", Key: key, Values: Values{"start": On}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s := starts(); s["Tray"] != On || s["Mine"] != On || h.exists("/home/a/.config/autostart/tray.desktop") {
+		t.Fatal(s)
+	}
+	if h.read("/home/a/.config/autostart/me.desktop") != "[Desktop Entry]\nType=Application\nName=Mine\nExec=mine\n[Desktop Action x]\nExec=x\n" {
+		t.Fatal(h.read("/home/a/.config/autostart/me.desktop"))
+	}
+}
