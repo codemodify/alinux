@@ -48,8 +48,21 @@ func (p Pages) Areas(ctx context.Context) ([]settings.Area, error) {
 	return out, nil
 }
 
-// page is the page an ID names, or one it had; false for an area shown as it is.
-func page(id string) (settings.Group, settings.Page, bool) { return settings.PageOf(id) }
+// page is the page an ID names; false for an area shown as it is. An area's own
+// name, as scripts made before the pages use, is that area, as long as the service
+// has it: "input" is all of input, while "screens", gone, is the page Monitors.
+func (p Pages) page(ctx context.Context, id string) (settings.Group, settings.Page, bool) {
+	g, pg, ok := settings.PageOf(id)
+	if !ok || pg.ID == id {
+		return g, pg, ok
+	}
+	if by, _, err := p.here(ctx); err == nil {
+		if _, own := by[id]; own {
+			return settings.Group{}, settings.Page{}, false
+		}
+	}
+	return g, pg, ok
+}
 
 // compose makes a page of what its areas hold now. Areas this machine has not are
 // left out.
@@ -70,7 +83,7 @@ func compose(g settings.Group, pg settings.Page, have map[string]settings.Area) 
 }
 
 func (p Pages) Read(ctx context.Context, id string) (settings.Area, error) {
-	g, pg, ok := page(id)
+	g, pg, ok := p.page(ctx, id)
 	if !ok {
 		return p.Service.Read(ctx, id)
 	}
@@ -93,7 +106,7 @@ func (p Pages) Read(ctx context.Context, id string) (settings.Area, error) {
 }
 
 func (p Pages) Watch(ctx context.Context, id string, show func(settings.Area)) error {
-	g, pg, ok := page(id)
+	g, pg, ok := p.page(ctx, id)
 	if !ok {
 		return p.Service.Watch(ctx, id, show)
 	}
@@ -139,7 +152,7 @@ func (p Pages) Watch(ctx context.Context, id string, show func(settings.Area)) e
 }
 
 func (p Pages) Apply(ctx context.Context, change settings.Request, progress func(string)) (*engine.Pending, error) {
-	if _, pg, ok := page(change.Area); ok {
+	if _, pg, ok := p.page(ctx, change.Area); ok {
 		if area, found := p.source(ctx, pg, change.Section); found {
 			change.Area = area
 		}
