@@ -43,6 +43,9 @@ func User(h *Host) []settings.Part {
 	if d != nil {
 		parts = append(parts, look{h: h, d: d, style: true, config: userConfig()})
 	}
+	if hasProgram("clinux-shell") {
+		parts = append(parts, notices{h: h, config: userConfig()})
+	}
 	parts = append(parts, newOwnDevices(h, d))
 	// Sound comes with a desktop; alinux alone has none.
 	if hasProgram("pw-dump") && hasProgram("wpctl") {

@@ -744,3 +744,28 @@ func TestFonts(t *testing.T) {
 		t.Fatalf("the theme's own again still says\n%s", file)
 	}
 }
+
+// Notifications: do not disturb, and apps silenced, in the file clinux's shell follows.
+func TestNotices(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/clinux/notifications.json": `{"quiet": false, "seen": ["Mail", "Calendar"]}`}, nil)
+	p := notices{h: h, config: "/home/a/.config"}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections[1].Records) != 2 || sections[1].Records[0].Key != "Calendar" || sections[1].Records[1].Values["show"] != On {
+		t.Fatal(sections, err)
+	}
+	if err = apply(t, p, Request{Section: "quiet", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = apply(t, p, Request{Section: "apps", Key: "Mail", Values: Values{"show": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := p.prefs(); !n.Quiet || !slices.Equal(n.Silenced, []string{"Mail"}) || len(n.Seen) != 2 {
+		t.Fatalf("%+v", n)
+	}
+	if err = apply(t, p, Request{Section: "apps", Key: "Mail", Values: Values{"show": On}}); err != nil || len(p.prefs().Silenced) != 0 {
+		t.Fatal("not shown again:", p.prefs(), err)
+	}
+	if apply(t, p, Request{Section: "apps", Key: "Unknown", Values: Values{"show": Off}}) == nil {
+		t.Fatal("an app never seen was taken")
+	}
+}

@@ -62,6 +62,7 @@ var Layout = []Group{
 		{ID: "fonts", Title: "Fonts", Help: "Size of text, and its faces", From: []From{only("look", "fonts")}},
 		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}},
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}},
+		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{
