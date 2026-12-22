@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/codemodify/alinux/system-config/devices"
 	"github.com/codemodify/alinux/system-config/open"
@@ -46,6 +47,10 @@ type driversFlags struct {
 	All   bool   `flagName:"all" flagDescription:"What any machine may need, as an installer image carries it"`
 }
 
+type findFlags struct {
+	Words []string `argName:"words" flagRequired:"true" flagDescription:"What the setting is called, or a part of each word: tap click"`
+}
+
 type fileFlags struct {
 	File string `argName:"file" flagRequired:"true" flagDescription:"The saved setup"`
 }
@@ -57,6 +62,10 @@ func commands() (*cliflags.Command, error) {
 	err := root.AddCommand(
 		&cliflags.Command{Name: "show", Description: "Show settings, and what can be done", Flags: &showFlags{},
 			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.show(i.Flags.(*showFlags).What) })},
+		&cliflags.Command{Name: "find", Description: "Find a setting by its name, and where it is", Flags: &findFlags{},
+			Handler: with(func(c *cli, i *cliflags.Invocation) error {
+				return c.search(strings.Join(i.Flags.(*findFlags).Words, " "))
+			})},
 		&cliflags.Command{Name: "watch", Description: "Show settings, then each change to them, whoever makes it", Flags: &watchFlags{},
 			Handler: with(func(c *cli, i *cliflags.Invocation) error { return c.watch(i.Flags.(*watchFlags).What) })},
 		&cliflags.Command{Name: "choices", Description: "List the values a setting can have", Flags: &choicesFlags{},

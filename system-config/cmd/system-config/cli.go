@@ -579,3 +579,28 @@ func summary(r settings.Request) string {
 	slices.Sort(values)
 	return strings.TrimSpace(s + " " + strings.Join(values, " "))
 }
+
+// search lists the settings whose name fits, and where each is: the address to show
+// or change it with.
+func (c *cli) search(typed string) error {
+	all, err := c.everything()
+	if err != nil {
+		return err
+	}
+	hits := settings.Search(all, typed)
+	if c.flags.JSON {
+		return c.json(hits)
+	}
+	if len(hits) == 0 {
+		c.printf("No setting is called %q.\n", typed)
+		return nil
+	}
+	for _, h := range hits {
+		address := h.Area
+		if h.Section != "" {
+			address += "/" + h.Section
+		}
+		c.printf("%s  %s  (system-config show %s)\n", h.Title, h.Where, address)
+	}
+	return nil
+}
