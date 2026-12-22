@@ -2,6 +2,8 @@ package linux
 
 import (
 	"context"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -109,7 +111,106 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		}
 		all = append(all, s)
 	}
+	if p.d != nil && p.d.wallpapers() {
+		s, err := p.wallpaper()
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, s)
+	}
 	return all, nil
+}
+
+// backgrounds is where pictures for behind the windows come with the system.
+const backgrounds = "/usr/share/backgrounds"
+
+// pictures are the pictures that came with the system, by path, and their names.
+func (p look) pictures() []Option {
+	var out []Option
+	filepath.WalkDir(p.h.path(backgrounds), func(path string, e fs.DirEntry, err error) error {
+		ext := strings.ToLower(filepath.Ext(path))
+		if err != nil || e.IsDir() || ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+			return nil
+		}
+		rel, _ := filepath.Rel(p.h.path(backgrounds), path)
+		name := strings.TrimSuffix(rel, filepath.Ext(rel))
+		if dir, file := filepath.Split(name); file == "default" && dir != "" {
+			name = filepath.Clean(dir) // the default of clinux is "clinux"
+		} else {
+			name = file
+		}
+		name = strings.ReplaceAll(strings.ReplaceAll(name, "-", " "), "_", " ")
+		out = append(out, Option{Value: filepath.Join(backgrounds, rel), Title: strings.ToUpper(name[:1]) + name[1:]})
+		return nil
+	})
+	return out
+}
+
+// colours to choose from for a plain wallpaper.
+var colours = Titled("#0b1d26", "Deep teal", "#1e2a38", "Slate", "#2d3a2e", "Forest", "#3b2f45", "Plum", "#4a4a4a", "Grey", "#000000", "Black")
+
+const (
+	ownPicture = "own"
+	plainColor = "plain"
+	usual      = "usual"
+)
+
+// wallpaper is the section about what is behind the windows.
+func (p look) wallpaper() (Section, error) {
+	saved, err := p.h.wanted()
+	pictures := p.pictures()
+	options := append([]Option{{Value: usual, Title: "The desktop's own"}}, pictures...)
+	options = append(options, Option{Value: ownPicture, Title: "A picture of yours"}, Option{Value: plainColor, Title: "A plain colour"})
+	values := Values{"picture": usual, "file": "", "color": colours[0].Value}
+	if w := saved.Wallpaper; w != nil {
+		switch _, shipped := FindOption(pictures, w.File); {
+		case w.Color != "":
+			values["picture"], values["color"] = plainColor, w.Color
+		case shipped:
+			values["picture"] = w.File
+		case w.File != "":
+			values["picture"], values["file"] = ownPicture, w.File
+		}
+	}
+	return Section{ID: "wallpaper", Title: "Wallpaper", Export: true, Fields: []Field{
+		{ID: "picture", Title: "Behind the windows", Kind: Choice, Required: true, Options: options},
+		{ID: "file", Title: "Your picture", Help: "Its full path, such as /home/you/Pictures/sea.jpg, for a picture of yours", Kind: Text},
+		{ID: "color", Title: "Colour", Help: "For a plain colour", Kind: Choice, Options: colours},
+	}, Records: single(values)}, err
+}
+
+func (p look) applyWallpaper(ctx context.Context, c Change) (*Request, error) {
+	if p.d == nil || !p.d.wallpapers() {
+		return nil, Errorf("", "this desktop has no wallpaper to set")
+	}
+	var w wallpaper
+	switch picture := c.Values["picture"]; {
+	case picture == usual:
+	case picture == plainColor:
+		if _, ok := FindOption(colours, c.Values["color"]); !ok {
+			return nil, Errorf("color", "choose a colour")
+		}
+		w.Color = c.Values["color"]
+	case picture == ownPicture:
+		file := strings.TrimSpace(c.Values["file"])
+		if !filepath.IsAbs(file) {
+			return nil, Errorf("file", "give the full path of a picture, from /")
+		}
+		ext := strings.ToLower(filepath.Ext(file))
+		if ext != ".png" && ext != ".jpg" && ext != ".jpeg" {
+			return nil, Errorf("file", "a picture is a .png or .jpg file")
+		}
+		if st, err := os.Stat(p.h.path(file)); err != nil || !st.Mode().IsRegular() {
+			return nil, Errorf("file", "there is no such picture")
+		}
+		w.File = file
+	default:
+		if _, ok := FindOption(p.pictures(), picture); !ok {
+			return nil, wrongRequest(c)
+		}
+		w.File = picture
+	}
+	return nil, p.h.want(ctx, p.d, c.Replace, wanted{Wallpaper: &w})
 }
 
 var turns = Titled("slide", "Slides sideways", "cube", "Turns as a cube, sideways", "cube-up", "Turns as a cube, up and down", "none", "At once")
@@ -138,6 +239,9 @@ func (p look) effects() (Section, error) {
 }
 
 func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Section == "wallpaper" {
+		return p.applyWallpaper(ctx, c)
+	}
 	if c.Section == "effects" {
 		turn := c.Values["turn"]
 		if p.d == nil || !p.d.animates() {

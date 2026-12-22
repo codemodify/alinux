@@ -315,7 +315,7 @@ func TestEffects(t *testing.T) {
 	d, s := desk(t)
 	p := look{h: s.h, d: d}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 1 || sections[0].ID != "effects" {
+	if err != nil || len(sections) != 2 || sections[0].ID != "effects" || sections[1].ID != "wallpaper" {
 		t.Fatal(sections, err)
 	}
 	if v := sections[0].Records[0].Values; v["fade"] != On || v["turn"] != "slide" || v["wobbly"] != Off {
@@ -635,5 +635,68 @@ func TestEncryptedStick(t *testing.T) {
 	err = apply(t, p, Request{Section: "volumes", Key: "/dev/sdc1", Action: "unlock", Values: Values{"passphrase": "wrong"}})
 	if err == nil || !strings.Contains(err.Error(), "does not unlock") || slices.ContainsFunc(*calls, func(c string) bool { return strings.HasPrefix(c, "mount") }) {
 		t.Fatal(err, *calls)
+	}
+}
+
+// The wallpaper is a picture that came with the system, one of the person's, or a plain
+// colour; the desktop's own until one is chosen.
+func TestWallpaper(t *testing.T) {
+	d, s := desk(t)
+	p := look{h: s.h, d: d}
+	for _, f := range []string{"/usr/share/backgrounds/clinux/default.png", "/usr/share/backgrounds/clinux/sea-at-night.jpg", "/home/a/Pictures/me.png"} {
+		if err := s.h.write(f, "picture", 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	section := func() Section {
+		sections, err := p.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range sections {
+			if x.ID == "wallpaper" {
+				return x
+			}
+		}
+		t.Fatal("no wallpaper:", sections)
+		return Section{}
+	}
+	w := section()
+	if v := w.Records[0].Values["picture"]; v != "usual" {
+		t.Fatal("not the desktop's own at first:", v)
+	}
+	var names []string
+	for _, o := range w.Fields[0].Options {
+		names = append(names, o.Label())
+	}
+	if want := "The desktop's own|Clinux|Sea at night|A picture of yours|A plain colour"; strings.Join(names, "|") != want {
+		t.Fatalf("pictures %q", names)
+	}
+	for _, c := range []struct {
+		values Values
+		want   wallpaper
+	}{
+		{Values{"picture": "/usr/share/backgrounds/clinux/sea-at-night.jpg"}, wallpaper{File: "/usr/share/backgrounds/clinux/sea-at-night.jpg"}},
+		{Values{"picture": "own", "file": "/home/a/Pictures/me.png"}, wallpaper{File: "/home/a/Pictures/me.png"}},
+		{Values{"picture": "plain", "color": "#1e2a38"}, wallpaper{Color: "#1e2a38"}},
+	} {
+		if err := apply(t, p, Request{Section: "wallpaper", Values: c.values}); err != nil {
+			t.Fatal(c.values, err)
+		}
+		if d.saved.Wallpaper == nil || *d.saved.Wallpaper != c.want {
+			t.Fatalf("shown %+v, want %+v", d.saved.Wallpaper, c.want)
+		}
+		if v := section().Records[0].Values; v["picture"] != c.values["picture"] {
+			t.Fatalf("read back %v after %v", v, c.values)
+		}
+	}
+	for _, bad := range []Values{{"picture": "own", "file": "me.png"}, {"picture": "own", "file": "/home/a/none.png"}, {"picture": "own", "file": "/etc/passwd"},
+		{"picture": "plain", "color": "red"}, {"picture": "/etc/shadow"}} {
+		if apply(t, p, Request{Section: "wallpaper", Values: bad}) == nil {
+			t.Errorf("%v was taken", bad)
+		}
+	}
+	if err := apply(t, p, Request{Section: "wallpaper", Values: Values{"picture": "usual"}}); err != nil || d.saved.Wallpaper != nil {
+		t.Fatalf("the desktop's own again: %+v %v", d.saved.Wallpaper, err)
 	}
 }

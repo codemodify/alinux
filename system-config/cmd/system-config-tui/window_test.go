@@ -141,7 +141,23 @@ func TestChangeASettingByKeyboard(t *testing.T) {
 func TestRiskyChange(t *testing.T) {
 	m, w, d := start(t, 30)
 	change := func() {
-		w.apply(Request{Area: "time", Section: "clock", Values: Values{"zone": "Europe/Paris"}}, "Clock", false, nil)
+		// The reversal before may still be finishing: then the change is refused, and
+		// asked for again.
+		for deadline := time.Now().Add(10 * time.Second); ; {
+			w.apply(Request{Area: "time", Section: "clock", Values: Values{"zone": "Europe/Paris"}}, "Clock", false, nil)
+			for d.Settle(); !strings.Contains(d.Screen(), "Keep this change?") && !strings.Contains(d.Screen(), "still running"); d.Settle() {
+				if time.Now().After(deadline) {
+					t.Fatalf("no answer to the change:\n%s", d.Screen())
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+			if strings.Contains(d.Screen(), "Keep this change?") {
+				break
+			}
+			d.Press("enter")
+			gone(t, d, "still running")
+			time.Sleep(20 * time.Millisecond)
+		}
 		see(t, d, "Keep this change?", "reversed in")
 	}
 	change()

@@ -191,7 +191,8 @@ func (hyprland) file(name string) (string, error) {
 const idleService = "hypridle.service"
 
 // Its effects are its own configuration's.
-func (hyprland) animates() bool { return false }
+func (hyprland) animates() bool   { return false }
+func (hyprland) wallpapers() bool { return false }
 
 func (p hyprland) idles() bool { return p.h.exists("usr/bin/hypridle") }
 

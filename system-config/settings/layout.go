@@ -59,8 +59,9 @@ var Layout = []Group{
 	}},
 	{ID: "desktop", Title: "Desktop", Pages: []Page{
 		{ID: "theme", Title: "Theme", Help: "Dark or light windows", From: []From{only("look", "style")}, Was: []string{"look"}},
+		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}},
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}},
-		{ID: "lock", Title: "Lock screen", Help: "Lock the screen now", From: []From{only("screens", "lock")}},
+		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{
 		{ID: "apps", Title: "App access", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{all("apps")}},

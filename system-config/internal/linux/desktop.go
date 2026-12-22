@@ -28,6 +28,8 @@ type desktop interface {
 	idles() bool
 	// animates reports whether it has effects, such as windows that fade in.
 	animates() bool
+	// wallpapers reports whether it can be told what to show behind the windows.
+	wallpapers() bool
 	// show makes now so at once, and all of it at every later start.
 	show(ctx context.Context, all, now wanted, replace bool) error
 }
@@ -83,6 +85,14 @@ type wanted struct {
 	Input   *input                 `json:"input,omitempty"`
 	Idle    *idle                  `json:"idle,omitempty"`
 	Effects *effects               `json:"effects,omitempty"`
+	// Wallpaper is nil for the desktop's own picture.
+	Wallpaper *wallpaper `json:"wallpaper,omitempty"`
+}
+
+// wallpaper is a picture, or a plain colour when Color is set: "#203040".
+type wallpaper struct {
+	File  string `json:"file,omitempty"`
+	Color string `json:"color,omitempty"`
 }
 
 // effects are how windows come and go. The cube turns between workspaces in the place of
@@ -132,7 +142,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -142,6 +152,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	}
 	if now.Effects != nil {
 		w.Effects = now.Effects
+	}
+	if now.Wallpaper != nil {
+		w.Wallpaper = now.Wallpaper
+		if *w.Wallpaper == (wallpaper{}) { // the desktop's own again
+			w.Wallpaper = nil
+		}
 	}
 	if err = d.show(ctx, w, now, replace); err != nil {
 		var known *settings.Error
