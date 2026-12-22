@@ -44,6 +44,9 @@ type Config struct {
 	Video      string   `json:"video,omitempty"`
 	Display    string   `json:"display,omitempty"`
 	Devices    []string `json:"devices,omitempty"`
+	// Forward are QEMU's hostfwd rules, "tcp:127.0.0.1:13389-:3389": a port of this
+	// computer that reaches one of the machine's.
+	Forward []string `json:"forward,omitempty"`
 }
 
 // VM is a test machine whose files are in Out.
@@ -213,7 +216,7 @@ func (v *VM) Start(fromImage bool) error {
 		"-device", or(c.Video, "virtio-vga"), "-display", or(c.Display, "none"), "-device", "virtio-serial-pci",
 		"-chardev", "socket,path=" + c.QGA + ",server=on,wait=off,id=qga0",
 		"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
-		"-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0",
+		"-netdev", netdev(c.Forward), "-device", "virtio-net-pci,netdev=net0",
 		"-device", "i6300esb", "-watchdog-action", "reset",
 		"-serial", "file:" + v.path(serial),
 		"-qmp", "unix:" + c.QMP + ",server=on,wait=off",
@@ -679,4 +682,12 @@ func (v *VM) Screenshot(path string) error {
 	}
 	_, err = v.QMP("screendump", map[string]any{"filename": path, "format": "png"})
 	return err
+}
+
+func netdev(forward []string) string {
+	s := "user,id=net0"
+	for _, f := range forward {
+		s += ",hostfwd=" + f
+	}
+	return s
 }
