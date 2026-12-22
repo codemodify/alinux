@@ -11,6 +11,7 @@ system-config set time zone=Europe/Lisbon
 system-config do network/wifi/Home join         # asks for the password
 system-config show hardware                     # what the machine is made of
 system-config watch network                     # now, and each change from here on
+system-config find night light                  # search every setting, by its words
 system-config history                           # every change, newest first
 system-config undo                              # reverse the newest one
 system-config export setup.json                 # without passwords
@@ -74,6 +75,18 @@ only for what devices send to everyone on the network.
 
 A new setting is added in `internal/linux/` only. Both interfaces then show it.
 
+What a person sees is not the areas but pages in twelve groups, Hardware to About this
+machine, as `settings/layout.go` says (the owner's, 2026-12-22). A page takes sections from
+one area or several: Monitors is the screens, their brightness and night light. `rpc.Pages`
+puts pages over the two services; old area names still open their page. `system-config
+find` and the Settings window's search box look through every page.
+
+Some settings live with the desktop rather than here. The accent colour, high contrast and
+less motion are kept in `~/.config/clinux/`, where clinux's shell, the desktop portal, serves
+them to every app; less motion and the fonts go to goframework's look as well. Default apps
+are kept in the person's `mimeapps.list` through `clinux-open`, and apps at login are
+the freedesktop autostart entries.
+
 ## Not there yet
 
-Printers that need a driver, a recovery key for the encrypted disk, Wi-Fi with a company login (802.1X), and operating systems other than Linux.
+Printers that need a driver, a recovery key for the encrypted disk, Wi-Fi with a company login (802.1X), VPN, a Wi-Fi hotspot, zoom and sticky or slow keys, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
