@@ -171,7 +171,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	}
 	baseArgs := []string{"--config", filepath.Join(work, "pacman.conf"), "--root", filepath.Join(work, "root"), "--dbpath", filepath.Join(work, "db"), "--cachedir", filepath.Join(work, "cache"), "--gpgdir", "/etc/pacman.d/gnupg", "--logfile", filepath.Join(work, "pacman.log"), "--noconfirm"}
 	if err = syncRepositoryMetadata(append(append([]string(nil), baseArgs...), "-Sy")); err != nil {
-		return nil, fmt.Errorf("repository metadata acquisition failed; no boot selection changed: %w", err)
+		return nil, fmt.Errorf("the update servers could not be reached (is the machine online?). Nothing was changed: the machine still starts the system it has.\n\nDetails: %w", err)
 	}
 	metadataHash, err := treeHash(filepath.Join(work, "db/sync"))
 	if err != nil {
@@ -218,7 +218,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("Arch package acquisition failed after bounded retries; no boot selection changed: %w", err)
+		return nil, fmt.Errorf("the update could not be downloaded, after three tries. Nothing was changed: the machine still starts the system it has.\n\nDetails: %w", err)
 	}
 	afterHash, e := treeHash(filepath.Join(work, "db/sync"))
 	if e != nil {
