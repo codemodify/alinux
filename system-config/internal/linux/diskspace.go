@@ -56,15 +56,16 @@ func usageOf(ctx context.Context, path string) (vfs.Usage, error) {
 
 // watchSpace calls change each time the file system of path becomes nearly full or
 // fine again, checking each minute; at the start it tells only a nearly full one. With
-// again, it also tells a disk that stays nearly full that often.
-func watchSpace(ctx context.Context, path string, again time.Duration, change func(low bool, u vfs.Usage)) {
-	low, told := false, time.Time{}
+// again, it also tells a disk that stays nearly full that often. A change that could
+// not be told (change gives false) is told again at the next check.
+func watchSpace(ctx context.Context, path string, again time.Duration, change func(low bool, u vfs.Usage) bool) {
+	low, told, owed := false, time.Time{}, false
 	for first := true; ; first = false {
 		if u, err := usageOf(ctx, path); err == nil {
 			now := lowSpace(u, low)
-			if now != low || (first && now) || (now && again > 0 && time.Since(told) >= again) {
+			if now != low || owed || (first && now) || (now && again > 0 && time.Since(told) >= again) {
 				low, told = now, time.Now()
-				change(low, u)
+				owed = !change(low, u)
 			}
 		}
 		select {
@@ -82,22 +83,21 @@ func WatchDiskSpace(ctx context.Context, h *Host) {
 	if info, err := os.Stat(where); err != nil || !info.IsDir() {
 		where = h.path("/")
 	}
-	watchSpace(ctx, where, 0, func(low bool, u vfs.Usage) {
+	watchSpace(ctx, where, 0, func(low bool, u vfs.Usage) bool {
 		if !low {
-			_ = os.Remove(h.path(spaceNotice))
-			return
+			err := os.Remove(h.path(spaceNotice))
+			return err == nil || os.IsNotExist(err)
 		}
-		_ = h.write(spaceNotice, "The disk is nearly full: "+SpaceText(u)+".\n"+
-			"Make room, or updates and apps may stop working: see system-config show disks.\n", 0o644)
+		return h.write(spaceNotice, "The disk is nearly full: "+SpaceText(u)+".\n"+
+			"Make room, or updates and apps may stop working: see system-config show disks.\n", 0o644) == nil
 	})
 }
 
 // WatchOwnDiskSpace calls tell when the disk of the person's files becomes nearly
-// full, and again each day it stays so.
-func WatchOwnDiskSpace(ctx context.Context, home string, tell func(u vfs.Usage)) {
-	watchSpace(ctx, home, 24*time.Hour, func(low bool, u vfs.Usage) {
-		if low {
-			tell(u)
-		}
+// full, and again each day it stays so. tell says whether it was told: at login the
+// desktop that shows notices may not be there yet.
+func WatchOwnDiskSpace(ctx context.Context, home string, tell func(u vfs.Usage) bool) {
+	watchSpace(ctx, home, 24*time.Hour, func(low bool, u vfs.Usage) bool {
+		return !low || tell(u)
 	})
 }

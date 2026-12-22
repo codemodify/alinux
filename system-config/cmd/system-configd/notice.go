@@ -11,19 +11,19 @@ import (
 
 // tellFullDisk shows a notice on the person's desktop that their files' disk is nearly
 // full, with a button that opens their files. Without a desktop that shows notices it
-// does nothing: the console's login tells it there.
-func tellFullDisk(ctx context.Context, home string) func(vfs.Usage) {
-	return func(u vfs.Usage) {
+// does nothing and says so, to be tried again: the desktop may still be starting.
+func tellFullDisk(ctx context.Context, home string) func(vfs.Usage) bool {
+	return func(u vfs.Usage) bool {
 		bus, err := dbus.ConnectSessionBus(ctx)
 		if err != nil {
-			return
+			return false
 		}
 		const notices = "org.freedesktop.Notifications"
 		// Listening first, so that no answer comes before it.
 		sub, err := bus.Subscribe(ctx, dbus.Match{Interface: notices, Member: "ActionInvoked"}, dbus.Match{Interface: notices, Member: "NotificationClosed"})
 		if err != nil {
 			bus.Close()
-			return
+			return false
 		}
 		var id uint32
 		err = bus.Object(notices, "/org/freedesktop/Notifications").Call(ctx, notices+".Notify",
@@ -34,7 +34,7 @@ func tellFullDisk(ctx context.Context, home string) func(vfs.Usage) {
 		if err != nil {
 			sub.Close()
 			bus.Close()
-			return
+			return false
 		}
 		// The connection stays until the notice is answered or closed.
 		go func() {
@@ -55,5 +55,6 @@ func tellFullDisk(ctx context.Context, home string) func(vfs.Usage) {
 				}
 			}
 		}()
+		return true
 	}
 }
