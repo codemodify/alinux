@@ -76,13 +76,19 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		return nil, err
 	}
 	packages := Field{ID: "packages", Title: "Packages", Help: "Arch package names. Separate several with spaces", Kind: Text, Required: true}
-	s := Section{ID: "sandboxes", Title: "Installed apps", List: true, Fields: []Field{
-		{ID: "running", Title: "Running", Kind: Switch, ReadOnly: true},
-		{ID: "system", Title: "Part of the system", Help: "Installed and updated with the system", Kind: Switch, ReadOnly: true},
+	running := Field{ID: "running", Title: "Running", Kind: Switch, ReadOnly: true}
+	// Permissions: what each sandbox may reach. Install: what is in each, and new ones.
+	access := Section{ID: "access", Title: "What each sandbox may reach", Help: "Stop a sandbox's apps to change it: they keep the access they started with", List: true, Fields: []Field{
+		running,
 		{ID: "network", Title: "Network", Kind: Choice, Required: true, Options: Titled("offline", "None", "internet", "Internet",
-			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}},
-		Actions: []Action{{ID: "new", Title: "Create an empty sandbox", Long: true,
-			Fields: append([]Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}, accessFields()...)}}}
+			"internet,local", "Internet and the local network", "internet,local,host", "Everything, this machine included")}}}
+	for _, g := range grants {
+		access.Fields = append(access.Fields, Field{ID: g.field, Title: g.title, Help: g.help, Kind: Switch})
+	}
+	access.Fields = append(access.Fields, Field{ID: "folders", Title: "Folders", Kind: Text, ReadOnly: true})
+	install := Section{ID: "install", Title: "Installed apps", List: true, Fields: []Field{
+		running,
+		{ID: "system", Title: "Part of the system", Help: "Installed and updated with the system", Kind: Switch, ReadOnly: true}}}
 	// The access an app needs is shown and approved once, here.
 	ready, err := p.h.Run(ctx, "", sandboxTool, "apps")
 	if err != nil {
@@ -93,27 +99,23 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		name, _, _ := strings.Cut(line, " ")
 		present[name] = true
 	}
-	var offers []Action
 	for _, line := range strings.Split(ready, "\n") {
 		f := strings.Split(line, "\t")
 		switch {
 		case len(f) < 3 || present[f[0]]:
 		case len(f) == 4 && f[3] == "system":
-			offers = append(offers, Action{ID: addApp + f[0], Title: "Give " + f[1] + " a sandbox", Long: true,
+			install.Actions = append(install.Actions, Action{ID: addApp + f[0], Title: "Give " + f[1] + " a sandbox", Long: true,
 				Confirm: f[1] + " is part of the system. It may use: " + f[2] + ". You can change this later."})
 		default:
-			offers = append(offers, Action{ID: addApp + f[0], Title: "Install " + f[1], Long: true,
+			install.Actions = append(install.Actions, Action{ID: addApp + f[0], Title: "Install " + f[1], Long: true,
 				Confirm: "Install " + f[1] + " from Arch? It may use: " + f[2] + ". You can change this later."})
 		}
 	}
 	other := Action{ID: "add", Title: "Install another app", Long: true, Fields: []Field{
 		{ID: "name", Title: "Arch package", Kind: Text, Required: true}}}
 	other.Fields = append(other.Fields, accessFields()...)
-	s.Actions = append(append(offers, other), s.Actions...)
-	for _, g := range grants {
-		s.Fields = append(s.Fields, Field{ID: g.field, Title: g.title, Help: g.help, Kind: Switch})
-	}
-	s.Fields = append(s.Fields, Field{ID: "folders", Title: "Folders", Kind: Text, ReadOnly: true})
+	install.Actions = append(install.Actions, other, Action{ID: "new", Title: "Create an empty sandbox", Long: true,
+		Fields: append([]Field{{ID: "name", Title: "Name", Kind: Text, Required: true}}, accessFields()...)})
 	for _, line := range strings.Split(out, "\n") {
 		name, _, _ := strings.Cut(line, " ")
 		if name == "" {
@@ -126,31 +128,40 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 		if r.Key = name; r.Title == "" {
 			r.Title = name
 		}
-		r.Actions = nil
+		var stop []Action
+		if r.Values["running"] == On {
+			stop = []Action{{ID: "stop", Title: "Stop its apps"}}
+		}
+		reach := r
+		reach.Values = Values{"running": r.Values["running"], "network": r.Values["network"], "folders": r.Values["folders"]}
+		for _, g := range grants {
+			reach.Values[g.field] = r.Values[g.field]
+		}
+		reach.Actions = append([]Action{
+			{ID: "share", Title: "Share a folder", Fields: []Field{
+				{ID: "folder", Title: "Folder", Help: "Appears in the sandbox under /mnt", Kind: Text, Required: true},
+				{ID: "write", Title: "Apps may change it", Kind: Switch}}},
+			{ID: "unshare", Title: "Stop sharing a folder", Fields: []Field{{ID: "folder", Title: "Folder", Kind: Text, Required: true}}},
+		}, stop...)
+		access.Records = append(access.Records, reach)
+		in := r
+		in.Values = Values{"running": r.Values["running"], "system": r.Values["system"]}
+		in.Actions = nil
 		if r.Values["system"] != On { // a system app's software comes and goes with the system
-			r.Actions = []Action{
+			in.Actions = []Action{
 				{ID: "install", Title: "Install apps", Long: true, Fields: []Field{packages}},
 				{ID: "uninstall", Title: "Remove apps", Long: true, Fields: []Field{packages}},
 				{ID: "update", Title: "Update its apps", Long: true},
 			}
 		}
-		r.Actions = append(r.Actions, []Action{
-			{ID: "share", Title: "Share a folder", Fields: []Field{
-				{ID: "folder", Title: "Folder", Help: "Appears in the sandbox under /mnt", Kind: Text, Required: true},
-				{ID: "write", Title: "Apps may change it", Kind: Switch}}},
-			{ID: "unshare", Title: "Stop sharing a folder", Fields: []Field{{ID: "folder", Title: "Folder", Kind: Text, Required: true}}},
-		}...)
-		if r.Values["running"] == On {
-			r.Actions = append(r.Actions, Action{ID: "stop", Title: "Stop its apps"})
-		}
-		r.Actions = append(r.Actions, Action{ID: "delete", Title: "Delete", Long: true,
+		in.Actions = append(append(in.Actions, stop...), Action{ID: "delete", Title: "Delete", Long: true,
 			Confirm: "Delete the sandbox " + name + " with its apps and all data inside? This can not be undone."})
-		s.Records = append(s.Records, r)
+		install.Records = append(install.Records, in)
 	}
-	if len(s.Records) > 1 {
-		s.Actions = append(s.Actions, Action{ID: "update", Title: "Update all", Long: true})
+	if len(install.Records) > 1 {
+		install.Actions = append(install.Actions, Action{ID: "update", Title: "Update all", Long: true})
 	}
-	return []Section{s}, nil
+	return []Section{access, install}, nil
 }
 
 type sandboxStatus struct {
@@ -245,7 +256,7 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 		if c.Values["write"] == On {
 			args = append(args, "--write")
 		}
-		return &Request{Area: "apps", Section: "sandboxes", Key: c.Key, Action: "unshare", Values: Values{"folder": folder}}, run(args...)
+		return &Request{Area: "apps", Section: "access", Key: c.Key, Action: "unshare", Values: Values{"folder": folder}}, run(args...)
 	case "unshare":
 		return nil, run("revoke", c.Key, "folder", folder)
 	}

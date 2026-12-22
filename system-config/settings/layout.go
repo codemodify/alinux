@@ -40,15 +40,13 @@ func all(area string) From                        { return From{Area: area} }
 func only(area string, sections ...string) From   { return From{Area: area, Sections: sections} }
 func except(area string, sections ...string) From { return From{Area: area, Except: sections} }
 
-// Layout is how the settings are grouped, in the order shown (the owner, 2026-12-22):
-// the machine itself first (This Machine, the owner's later choice), then what a
-// person looks for first, by what it is about; the machine's inner workings
-// last. A group or a page with nothing on this machine is left out.
+// Layout is how the settings are grouped, in the order shown (the owner, 2026-12-22,
+// twice): the machine first, About it ahead of its parts; the desktop and how it
+// reads; apps; then the system's own settings, which few change. A group or a page
+// with nothing on this machine is left out.
 var Layout = []Group{
-	{ID: "about", Title: "This Machine", Pages: []Page{
-		{ID: "about", Title: "This Machine", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
-	}},
-	{ID: "hardware", Title: "Hardware", Pages: []Page{
+	{ID: "hardware", Title: "This Machine", Pages: []Page{
+		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
 		{ID: "keyboard", Title: "Keyboard", Help: "Key repeat and Num Lock", From: []From{only("input", "keys")}},
 		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
@@ -69,35 +67,25 @@ var Layout = []Group{
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}},
-	}},
-	{ID: "apps", Title: "Apps", Pages: []Page{
-		{ID: "apps", Title: "App access", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{all("apps")}},
-		{ID: "defaults", Title: "Default apps", Help: "The apps that open links and files of each kind", From: []From{all("defaults")}},
-		{ID: "login", Title: "Apps at login", Help: "The apps that start with the desktop", From: []From{all("login")}},
-	}},
-	{ID: "accessibility", Title: "Accessibility", Pages: []Page{
-		{ID: "seeing", Title: "Seeing", Help: "High contrast, and less motion", From: []From{all("accessibility")}},
-	}},
-	{ID: "language", Title: "Language and region", Pages: []Page{
+		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, and less motion", From: []From{all("accessibility")}, Was: []string{"seeing"}},
 		{ID: "language", Title: "Language and region", Help: "Language of programs, keyboard layouts", From: []From{all("language"), only("input", "languages")}},
 	}},
-	{ID: "time", Title: "Date and time", Pages: []Page{
+	{ID: "apps", Title: "Apps", Pages: []Page{
+		{ID: "permissions", Title: "Permissions", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{only("apps", "access")}, Was: []string{"apps"}},
+		{ID: "install", Title: "Install", Help: "Apps from Arch, each in a sandbox of its own; App Katalog has more", From: []From{only("apps", "install")}},
+		{ID: "defaults", Title: "Default", Help: "The apps that open links and files of each kind", From: []From{all("defaults")}},
+		{ID: "login", Title: "Run at Login", Help: "The apps that start with the desktop", From: []From{all("login")}},
+	}},
+	{ID: "system", Title: "System", Pages: []Page{
 		{ID: "time", Title: "Date and time", Help: "Time zone and clock", From: []From{all("time")}},
-	}},
-	{ID: "accounts", Title: "Accounts", Pages: []Page{
 		{ID: "users", Title: "Users", Help: "Who can log in, and who may change the machine", From: []From{all("users")}},
-	}},
-	{ID: "security", Title: "Security and privacy", Pages: []Page{
-		{ID: "firewall", Title: "Firewall and remote login", Help: "What other machines can reach here", From: []From{all("firewall")}},
+		{ID: "groups", Title: "Groups", Help: "Groups of users, to share files and access among them", From: []From{all("groups")}},
+		{ID: "updates", Title: "Updates", Help: "New versions, going back, and extra system software", From: []From{all("updates")}},
 		{ID: "encryption", Title: "Disk encryption", Help: "Protects your files if the machine is lost", From: []From{all("encryption")}},
-	}},
-	{ID: "sharing", Title: "Sharing"},
-	{ID: "updates", Title: "Updates", Pages: []Page{
-		{ID: "updates", Title: "System", Help: "New versions, going back, and extra system software", From: []From{all("updates")}},
-	}},
-	{ID: "advanced", Title: "Advanced", Pages: []Page{
+		{ID: "firewall", Title: "Firewall and remote login", Help: "What other machines can reach here", From: []From{all("firewall")}},
 		{ID: "services", Title: "Services", Help: "Background programs that start with the machine", From: []From{all("services")}},
 	}},
+	{ID: "sharing", Title: "Sharing"},
 }
 
 // PageOf finds a page by its ID or one it had, with its group.

@@ -155,6 +155,40 @@ func TestUsers(t *testing.T) {
 	}
 }
 
+func TestGroups(t *testing.T) {
+	h, calls := host(t, map[string]string{
+		"etc/passwd": "root:x:0:0::/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/bash\n",
+		"etc/group":  "wheel:x:998:ann\nann:x:1000:\nbob:x:1001:\nfamily:x:1002:ann,bob\n"}, nil)
+	p := groups{h}
+	sections, _ := p.Read(ctx)
+	r := sections[0].Records
+	if len(r) != 3 || r[0].Values["own"] != On || r[2].Key != "family" || r[2].Values["members"] != "ann bob" || r[2].Values["own"] != Off {
+		t.Fatal(r)
+	}
+	if len(r[0].Actions) != 0 {
+		t.Fatal("a user's own group can be removed")
+	}
+	for _, r := range []Request{{Section: "groups", Action: "add", Values: Values{"name": "-x"}},
+		{Section: "groups", Action: "add", Values: Values{"name": "pals", "members": "eve"}},
+		{Section: "groups", Key: "family", Values: Values{"members": "ann root"}}} {
+		if err := apply(t, p, r); err == nil {
+			t.Errorf("allowed %+v", r)
+		}
+	}
+	if len(*calls) != 0 {
+		t.Fatal(*calls)
+	}
+	if err := apply(t, p, Request{Section: "groups", Action: "add", Values: Values{"name": "pals", "members": "bob, ann"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "groups", Key: "family", Values: Values{"members": "bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"groupadd pals", "gpasswd --members ann,bob pals", "gpasswd --members bob family"}; !slices.Equal(*calls, want) {
+		t.Errorf("%q", *calls)
+	}
+}
+
 func TestFirewall(t *testing.T) {
 	h, calls := host(t, nil, map[string]string{"systemctl show sshd.service --property=UnitFileState,ActiveState": "UnitFileState=disabled\nActiveState=inactive\n"})
 	p := firewall{h}
@@ -220,7 +254,7 @@ func TestSandboxes(t *testing.T) {
 	if r := sections[0].Records[0]; r.Title != "The Web" || r.Key != "web" {
 		t.Fatal(r)
 	}
-	change := Request{Section: "sandboxes", Key: "web", Values: Values{"network": "internet", "sound": Off, "screen": On}}
+	change := Request{Section: "access", Key: "web", Values: Values{"network": "internet", "sound": Off, "screen": On}}
 	if err = apply(t, p, change); err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +272,11 @@ func TestSandboxes(t *testing.T) {
 		"add gimp --access none":            {"name": "gimp", "screen": Off},
 		"add gimp --access screen,pictures": {"name": "gimp", "screen": On, "graphics": Off, "pictures": On},
 	} {
-		if err = apply(t, p, Request{Section: "sandboxes", Action: "add", Values: values}); err != nil || (*calls)[len(*calls)-1] != "system-sandbox --yes "+want {
+		if err = apply(t, p, Request{Section: "install", Action: "add", Values: values}); err != nil || (*calls)[len(*calls)-1] != "system-sandbox --yes "+want {
 			t.Error(want, err, (*calls)[len(*calls)-1])
 		}
 	}
-	add, _ := sections[0].Action("", "add")
+	add, _ := sections[1].Action("", "add")
 	if screen, _ := FindField(add.Fields, "screen"); screen.Start(nil) != On || screen.Start(Values{"screen": Off}) != Off {
 		t.Error("the screen is not proposed")
 	}
@@ -257,7 +291,7 @@ func TestSystemSandboxes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := sections[0].Records[0]
+	r := sections[1].Records[0]
 	if r.Values["system"] != On {
 		t.Fatal(r.Values)
 	}
@@ -266,8 +300,8 @@ func TestSystemSandboxes(t *testing.T) {
 			t.Error("a system app offers", a.ID)
 		}
 	}
-	music, ok := sections[0].Action("", addApp+"music")
-	gimp, _ := sections[0].Action("", addApp+"gimp")
+	music, ok := sections[1].Action("", addApp+"music")
+	gimp, _ := sections[1].Action("", addApp+"gimp")
 	if !ok || music.Title != "Give Music a sandbox" || strings.Contains(music.Confirm, "Arch") || !strings.Contains(gimp.Confirm, "from Arch") {
 		t.Fatal(music, gimp)
 	}

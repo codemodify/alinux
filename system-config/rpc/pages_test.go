@@ -59,7 +59,7 @@ func TestPages(t *testing.T) {
 	for _, a := range areas {
 		ids = append(ids, a.Group+":"+a.ID)
 	}
-	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "language:language", ":extra"}
+	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("pages %v, want %v", ids, want)
 	}
@@ -103,7 +103,7 @@ func TestPages(t *testing.T) {
 	go func() { done <- p.Watch(wctx, "monitors", func(a settings.Area) { shown <- a }) }()
 	select {
 	case a := <-shown:
-		if got := sections(a); got != "screens screen" || a.Title != "Monitors" || a.GroupTitle != "Hardware" {
+		if got := sections(a); got != "screens screen" || a.Title != "Monitors" || a.GroupTitle != "This Machine" {
 			t.Errorf("watched %q %q %q", a.Title, a.GroupTitle, got)
 		}
 	case <-time.After(10 * time.Second):
