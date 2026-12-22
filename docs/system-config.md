@@ -75,8 +75,8 @@ only for what devices send to everyone on the network.
 
 A new setting is added in `internal/linux/` only. Both interfaces then show it.
 
-What a person sees is not the areas but pages in twelve groups, Hardware to About this
-machine, as `settings/layout.go` says (the owner's, 2026-12-22). A page takes sections from
+What a person sees is not the areas but pages in twelve groups, This Machine first, then Hardware to
+Advanced, as `settings/layout.go` says (the owner's, 2026-12-22). A page takes sections from
 one area or several: Monitors is the screens, their brightness and night light. `rpc.Pages`
 puts pages over the two services; old area names still open their page. `system-config
 find` and the Settings window's search box look through every page.

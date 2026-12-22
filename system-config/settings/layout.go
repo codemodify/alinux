@@ -41,9 +41,13 @@ func only(area string, sections ...string) From   { return From{Area: area, Sect
 func except(area string, sections ...string) From { return From{Area: area, Except: sections} }
 
 // Layout is how the settings are grouped, in the order shown (the owner, 2026-12-22):
-// what a person looks for first, by what it is about; the machine's inner workings
+// the machine itself first (This Machine, the owner's later choice), then what a
+// person looks for first, by what it is about; the machine's inner workings
 // last. A group or a page with nothing on this machine is left out.
 var Layout = []Group{
+	{ID: "about", Title: "This Machine", Pages: []Page{
+		{ID: "about", Title: "This Machine", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
+	}},
 	{ID: "hardware", Title: "Hardware", Pages: []Page{
 		{ID: "keyboard", Title: "Keyboard", Help: "Key repeat and Num Lock", From: []From{only("input", "keys")}},
 		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
@@ -93,9 +97,6 @@ var Layout = []Group{
 	}},
 	{ID: "advanced", Title: "Advanced", Pages: []Page{
 		{ID: "services", Title: "Services", Help: "Background programs that start with the machine", From: []From{all("services")}},
-	}},
-	{ID: "about", Title: "About this machine", Pages: []Page{
-		{ID: "about", Title: "About this machine", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
 	}},
 }
 
