@@ -35,8 +35,8 @@ func (p look) frames(ctx context.Context, f framer) (Section, bool) {
 		now = saved.Frames.Look
 	}
 	return Section{ID: "frames", Title: "Window frames", Export: true,
-		Help: "The border, title bar and buttons round each window. What is inside is the app's own",
-		Fields: []Field{{ID: "look", Title: "Frames", Kind: Choice, Required: true, Options: frameOptions(looks)}},
+		Help:    "The border, title bar and buttons round each window. What is inside is the app's own",
+		Fields:  []Field{{ID: "look", Title: "Frames", Kind: Choice, Required: true, Options: frameOptions(looks)}},
 		Records: single(Values{"look": now})}, true
 }
 
