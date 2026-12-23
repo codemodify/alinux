@@ -73,7 +73,7 @@ func TestPeripherals(t *testing.T) {
 		t.Fatal(err)
 	}
 	files, _ := devices.ReadFiles(p.dir)
-	if len(files) != 1 || files[0].Device["Flat"] != "yes" || files[0].Device["TapButtons"] != "lmr" || files[0].Device["Speed"] != "-20" ||
+	if len(files) != 1 || files[0].Device["Flat"] != "yes" || files[0].Device["TapButtons"] != "lmr" || files[0].Device["Speed"] != "" ||
 		files[0].Match["Kind"] != "touchpad" || files[0].Match["Vendor"] != "06cb" || f.changed != 1 {
 		t.Fatal(files, f.changed)
 	}

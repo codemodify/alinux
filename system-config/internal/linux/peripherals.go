@@ -284,16 +284,25 @@ func (p peripherals) Apply(ctx context.Context, c Change) (*Request, error) {
 			delete(match, k)
 		}
 	}
+	// The person's file keeps what they chose, and only that: what the machine's own
+	// files say of the rest still counts.
 	file := ownFile(c.Key, match)
+	if all, err := devices.ReadFiles(p.dir); err == nil {
+		for _, old := range all {
+			if old.Name == c.Key {
+				file.Device = old.Device
+			}
+		}
+	}
 	for _, k := range f.knobs {
 		v := c.Values[k.field.ID]
 		if _, has := device.Now[k.key]; !has {
-			if v != "" {
+			if v != "" && c.Changed(k.field.ID) {
 				return nil, Errorf(k.field.ID, "%s has no %s", device.Name, lower(k.field.Title))
 			}
 			continue
 		}
-		if v != "" {
+		if v != "" && c.Changed(k.field.ID) {
 			file.Device[k.key] = k.device(v)
 		}
 	}
