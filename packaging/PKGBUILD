@@ -69,7 +69,7 @@ package_system-config() {
   depends=(cryptsetup hwdata iproute2 kmod nftables pam systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'cups: printers' 'glibc-locales: all languages')
   local from="$ALINUX_SOURCE/system-config"
-  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-wired-auth" "$srcdir/system-firmware"
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-wired-auth" "$srcdir/system-firmware" "$srcdir/system-fingerprint"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"
@@ -78,6 +78,9 @@ package_system-config() {
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"
   install -Dm644 "$from/pam/system-config" "$pkgdir/usr/lib/pam.d/system-config"
+  # Fingerprint readers: our own service, always there; with no reader it only waits.
+  install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
+  ln -s ../system-fingerprint.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/system-fingerprint.service"
   # An update without working settings or firewall is refused.
   # Rules for hypridle until a person sets their own.
   install -Dm644 "$from/share/hypridle.conf" "$pkgdir/usr/share/system-config/hypridle.conf"

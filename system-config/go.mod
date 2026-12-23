@@ -14,6 +14,7 @@ require (
 	goframework.io/networking-http-server v0.0.7
 	goframework.io/system-dbus v0.0.7
 	goframework.io/system-native-dl v0.0.7
+	goframework.io/system-usb v0.0.7
 	goframework.io/terminal v0.0.7
 	goframework.io/terminal-ui v0.0.7
 	goframework.io/terminal-ui-widgets v0.0.7

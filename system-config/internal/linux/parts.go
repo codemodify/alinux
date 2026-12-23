@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/codemodify/alinux/system-config/fingerprint"
 	"github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -54,7 +55,7 @@ func User(h *Host) []settings.Part {
 		}
 	}
 	if hasProgram("clinux-lock") {
-		parts = append(parts, signin{h: h, state: userState(), finger: hasProgram("fprintd-list")})
+		parts = append(parts, signin{h: h, state: userState(), fingers: fingerprint.Client{}})
 	}
 	if hasProgram(opener) {
 		parts = append(parts, defaults{h})

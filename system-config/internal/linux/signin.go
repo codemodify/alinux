@@ -4,23 +4,25 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/user"
 	"path/filepath"
 	"strings"
 
+	"github.com/codemodify/alinux/system-config/fingerprint"
 	. "github.com/codemodify/alinux/system-config/settings"
 	password "goframework.io/auth-password"
 )
 
 // signin are the person's own ways to unlock the screen besides the password: a PIN, and
-// their fingers on the reader (fprintd). The first login after a start always needs the
+// their fingers on the reader (system-fingerprint, our own). The first login after a start always needs the
 // password (the owner, 2026-12-23). clinux's window-manager/internal/pin is the other
 // end of the PIN's file: the same place, and goframework's password hash (Argon2id).
 type signin struct {
-	h      *Host
-	state  string // XDG_STATE_HOME
-	finger bool   // fprintd is there
+	h       *Host
+	state   string // XDG_STATE_HOME
+	fingers fingerService
 }
 
 func (p signin) pinFile() string { return filepath.Join(p.state, "clinux", "pin") }
@@ -44,17 +46,11 @@ func me() string {
 	return os.Getenv("USER")
 }
 
-// fingers are those enrolled, as fprintd-list names them.
-func (p signin) fingers(ctx context.Context) []string {
-	out, _ := p.h.Run(ctx, "", "fprintd-list", me())
-	var names []string
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimSpace(line)
-		if _, name, ok := strings.Cut(line, ": "); ok && strings.HasPrefix(line, "- #") {
-			names = append(names, strings.ReplaceAll(name, "-", " "))
-		}
-	}
-	return names
+// fingerService is system-fingerprint, as its client asks it.
+type fingerService interface {
+	Status(ctx context.Context) (fingerprint.Reply, error)
+	Enroll(ctx context.Context, finger string, stage func(done, of int)) error
+	Delete(ctx context.Context, finger string) error
 }
 
 func (p signin) Read(ctx context.Context) ([]Section, error) {
@@ -71,24 +67,37 @@ func (p signin) Read(ctx context.Context) ([]Section, error) {
 		Help:    "Unlocks the screen while you are logged in. After a start, logging in needs the password, which opens your keyring too. After 5 wrong PINs, only the password unlocks",
 		Fields:  []Field{{ID: "state", Title: "PIN", Kind: Text, ReadOnly: true}},
 		Records: single(Values{"state": state}), Actions: actions}}
-	if p.finger {
-		fingers := p.fingers(ctx)
+	s := Section{ID: "fingers", Title: "Fingerprints",
+		Help:   "A finger on the reader unlocks the screen. The first login after a start needs the password",
+		Fields: []Field{{ID: "reader", Title: "Reader", Kind: Text, ReadOnly: true}, {ID: "state", Title: "Enrolled", Kind: Text, ReadOnly: true}}}
+	st, err := p.fingers.Status(ctx)
+	switch {
+	case err != nil || st.Reader == "" && len(st.Readers) == 0:
+		s.Records = single(Values{"reader": "None on this machine", "state": "—"})
+	case st.Reader == "":
+		s.Records = single(Values{"reader": strings.Join(st.Readers, ", "), "state": "—"})
+	default:
 		state := "None enrolled"
-		if len(fingers) > 0 {
-			state = strings.Join(fingers, ", ")
+		if len(st.Fingers) > 0 {
+			state = fingerNames(st.Fingers)
 		}
-		s := Section{ID: "fingers", Title: "Fingerprints",
-			Help:    "A finger on the reader unlocks the screen. The first login after a start needs the password",
-			Fields:  []Field{{ID: "state", Title: "Enrolled", Kind: Text, ReadOnly: true}},
-			Records: single(Values{"state": state}),
-			Actions: []Action{{ID: "enroll", Title: "Enrol a finger", Long: true, Help: "Touch the reader several times, as it asks",
-				Fields: []Field{{ID: "finger", Title: "Finger", Kind: Choice, Required: true, Options: fingerOptions}}}}}
-		if len(fingers) > 0 {
+		s.Records = single(Values{"reader": st.Reader, "state": state})
+		s.Actions = []Action{{ID: "enroll", Title: "Enrol a finger", Long: true, Help: "Touch the reader several times, as it asks",
+			Fields: []Field{{ID: "finger", Title: "Finger", Kind: Choice, Required: true, Options: fingerOptions}}}}
+		if len(st.Fingers) > 0 {
 			s.Actions = append(s.Actions, Action{ID: "forget", Title: "Forget every finger", Confirm: "Forget every enrolled finger?"})
 		}
-		sections = append(sections, s)
 	}
-	return sections, nil
+	return append(sections, s), nil
+}
+
+// fingerNames are the fingers as people say them: "right index finger, left thumb".
+func fingerNames(fingers []string) string {
+	names := make([]string, len(fingers))
+	for i, f := range fingers {
+		names[i] = strings.ReplaceAll(f, "-", " ")
+	}
+	return strings.Join(names, ", ")
 }
 
 var fingerOptions = Titled(
@@ -117,13 +126,17 @@ func (p signin) Apply(ctx context.Context, c Change) (*Request, error) {
 		finger := c.Values["finger"]
 		for _, o := range fingerOptions {
 			if o.Value == finger {
-				return nil, p.h.Stream(ctx, c.Output, "fprintd-enroll", "-f", finger)
+				fmt.Fprintln(c.Output, "Touch the reader with your "+strings.ToLower(o.Title)+" finger, several times.")
+				err := p.fingers.Enroll(ctx, finger, func(done, of int) { fmt.Fprintf(c.Output, "%d of %d\n", done, of) })
+				if err == nil {
+					fmt.Fprintln(c.Output, "Enrolled.")
+				}
+				return nil, err
 			}
 		}
 		return nil, Errorf("finger", "no such finger")
 	case "fingers/forget":
-		_, err := p.h.Run(ctx, "", "fprintd-delete", me())
-		return nil, err
+		return nil, p.fingers.Delete(ctx, "")
 	}
 	return nil, wrongRequest(c)
 }
