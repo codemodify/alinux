@@ -126,4 +126,6 @@ func (p deviceSecurity) Read(ctx context.Context) ([]Section, error) {
 	return []Section{{ID: "security", Title: "Device security", Fields: fields, Records: single(v)}}, nil
 }
 
-func (p deviceSecurity) Apply(ctx context.Context, c Change) (*Request, error) { return nil, wrongRequest(c) }
+func (p deviceSecurity) Apply(ctx context.Context, c Change) (*Request, error) {
+	return nil, wrongRequest(c)
+}

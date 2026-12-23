@@ -1360,3 +1360,27 @@ func TestExperience(t *testing.T) {
 		t.Fatalf("%+v", w)
 	}
 }
+
+// Widgets on the lock screen, turned off and on in the file clinux's lock screen reads;
+// what else is in it stays.
+func TestWidgets(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/clinux/widgets.json": `{"desktop":["clock"]}`}, nil)
+	p := widgets{h: h, config: "/home/a/.config"}
+	sections, _ := p.Read(ctx)
+	if v := sections[0].Records[0].Values; v["media"] != On || v["battery"] != On {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "lock", Values: Values{"media": "maybe"}}); err == nil {
+		t.Fatal("a widget neither on nor off")
+	}
+	if err := apply(t, p, Request{Section: "lock", Values: Values{"media": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.prefs(); !slices.Equal(w.LockOff, []string{"media"}) || !slices.Equal(w.Desktop, []string{"clock"}) {
+		t.Fatal(w)
+	}
+	sections, _ = p.Read(ctx)
+	if v := sections[0].Records[0].Values; v["media"] != Off || v["battery"] != On {
+		t.Fatal(v)
+	}
+}
