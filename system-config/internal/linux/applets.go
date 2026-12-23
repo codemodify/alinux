@@ -69,7 +69,7 @@ func (p applets) installed() []appletManifest {
 	return out
 }
 
-var appletPlaces = map[string]string{"": "At the right", "end": "At the right", "start": "At the left", "middle": "Beside the clock"}
+var appletPlaces = map[string]string{"": "At the right", "end": "At the right", "start": "At the left", "middle": "Beside the clock", "dock": "In the dock"}
 
 func (p applets) Read(context.Context) ([]Section, error) {
 	on := p.prefs().On

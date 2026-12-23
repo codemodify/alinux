@@ -26,6 +26,8 @@ type dockPrefs struct {
 	Parts   []string `json:"partsOff,omitempty"`
 	Magnify bool     `json:"magnify,omitempty"`
 	Recent  int      `json:"recent,omitempty"`
+	Screens string   `json:"screens,omitempty"`
+	Labels  bool     `json:"labels,omitempty"`
 }
 
 var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"downloads", "Downloads"}, {"trash", "Trash"}}
@@ -54,6 +56,10 @@ func (p dock) Read(context.Context) ([]Section, error) {
 	if size < 24 || size > 128 {
 		size = 48
 	}
+	screens := "all"
+	if dp.Screens == "main" {
+		screens = "main"
+	}
 	recent := strconv.Itoa(dp.Recent)
 	switch {
 	case dp.Recent == 0:
@@ -74,7 +80,10 @@ func (p dock) Read(context.Context) ([]Section, error) {
 			{ID: "magnify", Title: "Magnify", Help: "The pictures grow in a wave under the pointer", Kind: Switch},
 			{ID: "recent", Title: "Apps used lately", Help: "Kept on the dock a while after their windows close", Kind: Choice, Required: true,
 				Options: Titled("0", "None", "1", "One", "3", "Three", "5", "Five")},
-		}, Records: single(Values{"recent": recent, "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
+			{ID: "screens", Title: "Screens", Kind: Choice, Required: true,
+				Options: Titled("all", "On each, with its own windows", "main", "On the first, with every window")},
+			{ID: "labels", Title: "Names beside the pictures", Help: "As a taskbar has them, on a dock at the bottom or the top", Kind: Switch},
+		}, Records: single(Values{"recent": recent, "screens": screens, "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -119,6 +128,19 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 			default:
 				dp.Recent = n
 			}
+		}
+		if v, ok := c.Values["screens"]; ok {
+			switch v {
+			case "all":
+				dp.Screens = ""
+			case "main":
+				dp.Screens = "main"
+			default:
+				return nil, Errorf("screens", "on each screen, or the first")
+			}
+		}
+		if v, ok := c.Values["labels"]; ok {
+			dp.Labels = v == On
 		}
 		if v, ok := c.Values["magnify"]; ok {
 			dp.Magnify = v == On
