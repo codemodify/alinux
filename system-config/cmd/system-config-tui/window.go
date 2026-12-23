@@ -498,7 +498,19 @@ func (w *window) marks() {
 		w.status.SetText("")
 		return
 	}
-	w.status.SetText("Not applied: " + strings.Join(titles, ", ") + " ")
+	text := "Not applied: " + strings.Join(titles, ", ")
+	var commands []string // those of the page shown, as the command that does the same
+	for _, sec := range w.shown.Sections {
+		for _, r := range sec.Records {
+			if held := w.held[w.shown.ID+"/"+sec.ID+"/"+r.Key]; len(held) > 0 {
+				commands = append(commands, settings.Command(w.shown.ID, sec, r.Key, held))
+			}
+		}
+	}
+	if len(commands) > 0 {
+		text += ". The same: " + strings.Join(commands, "; ")
+	}
+	w.status.SetText(text + " ")
 }
 
 // reset forgets what was set on the page and shows the values as they are.
