@@ -154,13 +154,15 @@ type pendingChange struct {
 	ID      int    `json:"id"`
 	Title   string `json:"title"`
 	Seconds int    `json:"seconds"` // left to keep it
+	// Trial is a change tried for now, which waits for the end of the session.
+	Trial bool `json:"trial,omitempty"`
 }
 
 func pendingOf(p *engine.Pending) *pendingChange {
 	if p == nil {
 		return nil
 	}
-	return &pendingChange{ID: p.ID, Title: p.Title, Seconds: max(int(time.Until(p.Until).Seconds()), 0)}
+	return &pendingChange{ID: p.ID, Title: p.Title, Seconds: max(int(time.Until(p.Until).Seconds()), 0), Trial: p.Trial}
 }
 
 // ask puts the service's question to the page whose change it is, and waits for its

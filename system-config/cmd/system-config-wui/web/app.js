@@ -347,6 +347,7 @@ function marks() {
   const some = area && (area.sections || []).some((s) => (s.fields || []).some(holds) && (!s.instant || s.fields.some((f) => holds(f) && typed(f))));
   $("bar").hidden = !some;
   $("apply").disabled = !changed() || state.working > 0;
+  $("try").disabled = $("apply").disabled || Object.keys(state.held).length !== 1; // one change is tried at a time
   $("reset").disabled = !changed() || state.working > 0;
   showCommand();
 }
@@ -463,6 +464,7 @@ function password(q) {
 // applyHeld applies what was set, record after record, or only one; a refusal is shown
 // at its field.
 async function applyHeld(then, only) {
+  const trying = state.trying; state.trying = false;
   const area = state.shown;
   if (!area) return;
   const parts = [];
@@ -475,7 +477,7 @@ async function applyHeld(then, only) {
   $("status").textContent = "Applying…";
   let ok = true;
   for (const p of parts) {
-    const answer = await change({ area: area.id, section: p.s.id, key: p.r.key, values: p.values });
+    const answer = await change({ area: area.id, section: p.s.id, key: p.r.key, values: p.values, try: trying });
     if (answer.error) {
       ok = false;
       if (answer.error.code === "changed-by-hand") {
@@ -566,6 +568,13 @@ function keepOrUndo(p) {
   clearInterval(keepTimer);
   let left = p.seconds;
   const bar = $("keep");
+  if (p.trial) { // tried for now: no countdown, it waits for the end of the session
+    $("keep-text").textContent = `Trying “${p.title}”. It goes back when the session ends, unless you keep it.`;
+    bar.hidden = false;
+    $("keep-yes").onclick = async () => { bar.hidden = true; const a = await getJSON("/api/keep", { method: "POST" }); if (a.error) toast(sentence(a.error.message)); };
+    $("keep-undo").onclick = async () => { bar.hidden = true; await getJSON("/api/undo?id=" + p.id, { method: "POST" }); };
+    return;
+  }
   const say = () => { $("keep-text").textContent = `Keep “${p.title}”? It is reversed in ${left} s.`; };
   say();
   bar.hidden = false;
@@ -607,6 +616,7 @@ function ask(title, text, buttons) { dialog(title, [el("p", { text })], buttons)
 window.addEventListener("DOMContentLoaded", () => {
   $("search").addEventListener("input", drawSidebar);
   $("apply").addEventListener("click", () => applyHeld(null));
+  $("try").addEventListener("click", () => { state.trying = true; applyHeld(null); });
   $("reset").addEventListener("click", () => { forget(); draw(state.latest || state.shown); });
   $("changes").addEventListener("click", () => changes().catch((e) => toast(sentence(e.message))));
   window.addEventListener("beforeunload", (ev) => { if (changed()) ev.preventDefault(); });
