@@ -170,16 +170,17 @@ func TestParse(t *testing.T) {
 
 func jcatFor(t *testing.T, name string, sigs ...string) []byte {
 	type blob struct {
-		Kind int
-		Data string
+		Kind, Flags int
+		Data        string
 	}
 	var blobs []blob
-	blobs = append(blobs, blob{Kind: 3, Data: "a checksum"})
+	blobs = append(blobs, blob{Kind: 1, Flags: jcatText, Data: "a checksum"})
 	for _, s := range sigs {
-		blobs = append(blobs, blob{Kind: jcatPKCS7, Data: s})
+		blobs = append(blobs, blob{Kind: jcatPKCS7, Flags: jcatText, Data: s})
 	}
 	b, _ := json.Marshal(map[string]any{"JcatVersionMajor": 0, "Items": []any{map[string]any{"Id": name, "Blobs": blobs}}})
-	return gz(t, b)
+	// LVFS's own files carry 8 bytes after the gzip member.
+	return append(gz(t, b), 1, 2, 3, 4, 5, 6, 7, 8)
 }
 
 func TestSignatures(t *testing.T) {

@@ -15,14 +15,19 @@ type jcatFile struct {
 	Items []struct {
 		ID    string `json:"Id"`
 		Blobs []struct {
-			Kind int    `json:"Kind"`
-			Data string `json:"Data"`
+			Kind  int    `json:"Kind"`
+			Flags int    `json:"Flags"`
+			Data  string `json:"Data"`
 		} `json:"Blobs"`
 	} `json:"Items"`
 }
 
-// jcatPKCS7 is a blob that is a detached PKCS#7 (CMS) signature, PEM or DER.
-const jcatPKCS7 = 2
+// jcatPKCS7 is a blob that is a detached PKCS#7 (CMS) signature; jcatText marks a blob
+// kept as text (PEM), not base64.
+const (
+	jcatPKCS7 = 3
+	jcatText  = 1
+)
 
 // Signatures are the PKCS#7 signatures a .jcat file holds for the file named name.
 func Signatures(jcat []byte, name string) ([][]byte, error) {
@@ -32,6 +37,7 @@ func Signatures(jcat []byte, name string) ([][]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		z.Multistream(false) // LVFS's files carry bytes after the gzip member
 		if data, err = io.ReadAll(z); err != nil {
 			return nil, err
 		}
@@ -49,8 +55,7 @@ func Signatures(jcat []byte, name string) ([][]byte, error) {
 			if b.Kind != jcatPKCS7 {
 				continue
 			}
-			// The data is the signature as text (PEM); older files keep it in base64.
-			if bytes.HasPrefix([]byte(b.Data), []byte("-----BEGIN")) {
+			if b.Flags&jcatText != 0 {
 				out = append(out, []byte(b.Data))
 			} else if der, err := base64.StdEncoding.DecodeString(b.Data); err == nil {
 				out = append(out, der)
