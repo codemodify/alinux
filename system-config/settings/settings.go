@@ -139,6 +139,9 @@ type Action struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Long actions take minutes and tell their progress.
 	Long bool `json:"long,omitempty"`
+	// Admin is set by the service for a caller the action asks an administrator's
+	// password of, so that an interface can mark it before it is clicked.
+	Admin bool `json:"admin,omitempty"`
 }
 
 type Record struct {
@@ -205,6 +208,9 @@ type Section struct {
 	Export   bool   `json:"export,omitempty"`
 	Add      string `json:"add,omitempty"`
 	KeyField string `json:"key_field,omitempty"`
+	// Admin is set by the service for a caller whose changes here ask an
+	// administrator's password, so that an interface can mark them before Apply.
+	Admin bool `json:"admin,omitempty"`
 }
 
 type Area struct {

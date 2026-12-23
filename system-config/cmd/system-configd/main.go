@@ -65,7 +65,7 @@ func run(args []string) error {
 		go linux.NewPlugged(host).Watch(ctx, events)
 	}
 	// Anyone may ask; what they may change is decided for each request.
-	return serve(ctx, rpc.Socket, 0o666, e, authorize)
+	return serve(ctx, rpc.Socket, 0o666, e, policy)
 }
 
 func serveUser(ctx context.Context) error {
@@ -100,15 +100,15 @@ func serveUser(ctx context.Context) error {
 	if err = os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return serve(ctx, path, 0o600, e, func(_ context.Context, who peer.Peer, _ rpc.Intent, _ func(string) ([]byte, bool)) error {
+	return serve(ctx, path, 0o600, e, rpc.Policy{Authorize: func(_ context.Context, who peer.Peer, _ rpc.Intent, _ func(string) ([]byte, bool)) error {
 		if who.UID != strconv.Itoa(me) {
 			return errors.New("these are another user's settings")
 		}
 		return nil
-	})
+	}})
 }
 
-func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine, authorize rpc.Authorize) error {
+func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine, p rpc.Policy) error {
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -120,7 +120,7 @@ func serve(ctx context.Context, path string, mode os.FileMode, e *engine.Engine,
 		return err
 	}
 	context.AfterFunc(ctx, func() { listener.Close() })
-	err = rpc.Serve(listener, e, authorize)
+	err = rpc.ServeWith(listener, e, p)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -150,6 +150,23 @@ func answerForPolkit(ctx context.Context) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// policy is the machine service's: authorize, and the marks and time left from the
+// same approver.
+var policy = rpc.Policy{
+	Authorize: authorize,
+	Asks: func(who peer.Peer, w rpc.Intent) bool {
+		uid, err := strconv.Atoi(who.UID)
+		return err != nil || approver.Asks(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action})
+	},
+	Left: func(who peer.Peer) time.Duration {
+		uid, err := strconv.Atoi(who.UID)
+		if err != nil {
+			return 0
+		}
+		return approver.Left(approve.Caller{UID: uid, PID: who.PID})
+	},
 }
 
 func authorize(ctx context.Context, who peer.Peer, w rpc.Intent, ask func(string) ([]byte, bool)) error {

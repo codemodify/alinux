@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/settings"
@@ -13,6 +14,9 @@ import (
 // gather sections of several areas, of the machine's and the user's alike. A change
 // goes to the area its section is from. An area no page names is shown as it is.
 type Pages struct{ Service }
+
+// Approval is that of the service shown.
+func (p Pages) Approval(ctx context.Context) (time.Duration, error) { return approval(ctx, p.Service) }
 
 // here are the areas the service has, by ID.
 func (p Pages) here(ctx context.Context) (map[string]settings.Area, []settings.Area, error) {

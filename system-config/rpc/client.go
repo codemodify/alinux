@@ -7,6 +7,7 @@ import (
 	"net"
 	"os/user"
 	"slices"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/settings"
@@ -130,6 +131,12 @@ func (r Remote) History(ctx context.Context) ([]engine.Entry, *engine.Pending, e
 	return a.History, a.Pending, err
 }
 
+// Approval is how long this program's approval of changes still holds.
+func (r Remote) Approval(ctx context.Context) (time.Duration, error) {
+	a, err := r.call(ctx, request{Op: "approval"}, nil)
+	return time.Duration(a.Left) * time.Second, err
+}
+
 // Local is an engine in this process, for what belongs to the user: sound, apps.
 type Local struct{ Engine *engine.Engine }
 
@@ -162,6 +169,17 @@ func (w writer) Write(b []byte) (int, error) {
 		w(string(b))
 	}
 	return len(b), nil
+}
+
+// Approval is the machine's, as only its changes ask for one.
+func (b Both) Approval(ctx context.Context) (time.Duration, error) { return approval(ctx, b.Machine) }
+
+// approval asks s, if it can tell.
+func approval(ctx context.Context, s Service) (time.Duration, error) {
+	if a, ok := s.(Approvals); ok {
+		return a.Approval(ctx)
+	}
+	return 0, nil
 }
 
 // Both shows the machine's settings and the user's as one. The user's changes

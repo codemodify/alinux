@@ -12,6 +12,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/settings"
@@ -33,7 +34,7 @@ func UserSocket() string {
 const maxRequest = 1 << 20
 
 type request struct {
-	Op      string            `json:"op"` // areas, read, watch, apply, keep, undo, history
+	Op      string            `json:"op"` // areas, read, watch, apply, keep, undo, history, approval
 	Area    string            `json:"area,omitempty"`
 	Change  *settings.Request `json:"change,omitempty"`
 	ID      int               `json:"id,omitempty"`
@@ -49,6 +50,8 @@ type reply struct {
 	Areas   []settings.Area `json:"areas,omitempty"`
 	History []engine.Entry  `json:"history,omitempty"`
 	Pending *engine.Pending `json:"pending,omitempty"`
+	// Left is the seconds the caller's approval still holds, to op approval.
+	Left int `json:"left,omitempty"`
 }
 
 // answer is the interface's reply to a question: the password, or that the person
@@ -75,4 +78,10 @@ type Service interface {
 	// History returns the changes, the newest first, and the one waiting to be
 	// kept, if any.
 	History(ctx context.Context) ([]engine.Entry, *engine.Pending, error)
+}
+
+// Approvals is a service that tells how long the caller's approval of changes still
+// holds, as an administrator's password gave it; 0 for none.
+type Approvals interface {
+	Approval(ctx context.Context) (time.Duration, error)
 }

@@ -27,6 +27,29 @@ function el(tag, props, ...children) {
   return e;
 }
 
+// lock is the mark of what asks for an administrator's password.
+const adminNote = "Asks for an administrator's password";
+function lock() {
+  const s = el("span", { class: "lock", title: adminNote, "aria-label": adminNote });
+  s.innerHTML = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7" rx="1.5" fill="currentColor"/></svg>';
+  return s;
+}
+
+// showApproval says how long an administrator's approval still holds for this page.
+let approvalTimer = null;
+async function showApproval() {
+  clearTimeout(approvalTimer);
+  let left = 0;
+  try { left = (await (await fetch("/api/approval", { credentials: "same-origin" })).json()).left || 0; } catch (e) { left = 0; }
+  const line = $("approval");
+  line.hidden = left <= 0;
+  if (left > 0) {
+    const minutes = Math.ceil(left / 60);
+    line.replaceChildren(lock(), "Approved for " + (minutes > 1 ? minutes + " more minutes" : "another minute"));
+    approvalTimer = setTimeout(showApproval, Math.min(left, 30) * 1000);
+  }
+}
+
 function toast(text) {
   const t = el("div", { class: "toast", text });
   $("toasts").append(t);
@@ -182,7 +205,7 @@ function fieldsOf(s, r) {
 }
 
 function section(area, s) {
-  const box = el("section", {}, el("h2", { text: s.title }));
+  const box = el("section", {}, el("h2", {}, s.admin ? lock() : null, s.title));
   if (s.help) box.append(el("p", { class: "muted", text: s.help }));
   const records = s.records || [];
   const buttons = [];
@@ -349,6 +372,9 @@ function marks() {
   $("apply").disabled = !changed() || state.working > 0;
   $("try").disabled = $("apply").disabled || Object.keys(state.held).length !== 1; // one change is tried at a time
   $("reset").disabled = !changed() || state.working > 0;
+  const admin = some && (area.sections || []).some((s) => s.admin && (s.records || []).some((r) => state.held[keyOf(s, r)]));
+  $("apply-lock").hidden = !admin;
+  $("apply").title = admin ? adminNote : "";
   showCommand();
 }
 
@@ -450,6 +476,7 @@ async function change(request, progress) {
     }
   }
   if (last.pending) keepOrUndo(last.pending);
+  showApproval();
   return last;
 }
 
@@ -510,7 +537,8 @@ function byHand(error, request) {
 // Actions.
 
 function actionButton(area, s, r, a) {
-  return el("button", { type: "button", text: a.title, title: a.help || "", onclick: () => act(area, s, r, a) });
+  const tip = [a.help, a.admin ? adminNote : ""].filter(Boolean).join(". ");
+  return el("button", { type: "button", title: tip, onclick: () => act(area, s, r, a) }, a.admin ? lock() : null, a.title);
 }
 
 function act(area, s, r, a) {
@@ -614,6 +642,7 @@ function dialog(title, body, buttons, wide) {
 function ask(title, text, buttons) { dialog(title, [el("p", { text })], buttons); }
 
 window.addEventListener("DOMContentLoaded", () => {
+  showApproval();
   $("search").addEventListener("input", drawSidebar);
   $("apply").addEventListener("click", () => applyHeld(null));
   $("try").addEventListener("click", () => { state.trying = true; applyHeld(null); });

@@ -63,6 +63,17 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/undo", s.undo)
 	mux.HandleFunc("GET /api/history", s.history)
 	mux.HandleFunc("POST /api/command", s.command)
+	mux.HandleFunc("GET /api/approval", s.approval)
+}
+
+// approval is how long an administrator's approval of this program's changes still
+// holds, in seconds: the page says so beside its title.
+func (s *server) approval(w http.ResponseWriter, r *http.Request) {
+	var left time.Duration
+	if a, ok := s.service.(rpc.Approvals); ok {
+		left, _ = a.Approval(r.Context())
+	}
+	reply(w, map[string]int{"left": int(left / time.Second)})
 }
 
 func reply(w http.ResponseWriter, v any) {

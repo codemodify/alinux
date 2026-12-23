@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -43,7 +46,7 @@ func (s *sample) Read(context.Context) ([]Section, error) {
 			{ID: "rate", Title: "Rate", Kind: Number, Unit: "repeats/s", Min: 1, Max: 100, Required: true, Beside: true},
 			{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try}},
 			Records: []Record{{Values: v("keys")}}},
-		{ID: "screens", Title: "Screens", List: true, Pick: true, Arrange: true, Fields: []Field{
+		{ID: "screens", Title: "Screens", List: true, Pick: true, Arrange: true, Admin: true, Fields: []Field{
 			{ID: "kind", Title: "Kind", Kind: Text, ReadOnly: true},
 			{ID: "on", Title: "On", Kind: Switch},
 			{ID: "main", Title: "Main screen", Kind: Switch},
@@ -56,7 +59,7 @@ func (s *sample) Read(context.Context) ([]Section, error) {
 			{ID: "out", Title: "Plays on", Kind: Choice, Required: true, Options: Titled("speakers", "Speakers", "phones", "Headphones")}},
 			Records: []Record{{Key: "music", Title: "Music player", Values: v("music")}}},
 		{ID: "nearby", Title: "Nearby", List: true, Fields: []Field{{ID: "kind", Title: "Kind", Kind: Text, ReadOnly: true}, {ID: "signal", Title: "Signal", Kind: Text, ReadOnly: true}},
-			Records: []Record{{Key: "p", Title: "Phone", Values: Values{"kind": "Phone", "signal": "Strong"}, Actions: []Action{{ID: "pair", Title: "Pair and connect", Long: true}}}}},
+			Records: []Record{{Key: "p", Title: "Phone", Values: Values{"kind": "Phone", "signal": "Strong"}, Actions: []Action{{ID: "pair", Title: "Pair and connect", Long: true, Admin: true}}}}},
 	}, nil
 }
 
@@ -95,7 +98,7 @@ func TestShot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l.Config.Handler = h
+	l.Config.Handler = held(h)
 	l.Start()
 	defer l.Close()
 	link, _ := launch.Link(l.URL + "/")
@@ -107,4 +110,33 @@ func TestShot(t *testing.T) {
 		t.Fatal(err, string(out))
 	}
 	t.Log(string(out))
+}
+
+// held makes the page wait for a slow picture, so that the browser, which takes the
+// picture once the page has loaded, takes it after the page has read and drawn the
+// settings.
+func held(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/watch" { // a stream, sent as it comes
+			h.ServeHTTP(w, r)
+			return
+		}
+		if r.URL.Path == "/shot-wait" {
+			time.Sleep(4 * time.Second)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		body := out.Body.Bytes()
+		if strings.HasPrefix(out.Header().Get("Content-Type"), "text/html") {
+			body = bytes.Replace(body, []byte("</body>"), []byte(`<img src="/shot-wait" alt="" hidden></body>`), 1)
+			out.Header().Del("Content-Length")
+		}
+		for k, v := range out.Header() {
+			w.Header()[k] = v
+		}
+		w.WriteHeader(out.Code)
+		w.Write(body)
+	})
 }

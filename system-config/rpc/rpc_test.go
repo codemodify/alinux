@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -132,5 +133,58 @@ func TestBothServices(t *testing.T) {
 	}
 	if a, err := s.Read(ctx, "hall"); err != nil || a.Sections[0].Records[0].Values["on"] != On {
 		t.Fatal("reading needs no approval", err)
+	}
+}
+
+func TestAdminMarks(t *testing.T) {
+	ctx := context.Background()
+	e, err := engine.New(t.TempDir(), &lamp{id: "hall", on: Off})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "s")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go ServeWith(l, e, Policy{
+		Authorize: func(context.Context, peer.Peer, Intent, func(string) ([]byte, bool)) error { return nil },
+		Asks:      func(_ peer.Peer, w Intent) bool { return w.Action == "" }, // blinking is free
+		Left:      func(peer.Peer) time.Duration { return 90 * time.Second },
+	})
+	check := func(a Area) {
+		t.Helper()
+		s := a.Sections[0]
+		if !s.Admin || s.Actions[0].Admin {
+			t.Fatalf("%+v", s)
+		}
+	}
+	s := Pages{Both{Remote{Path: path}, nil}}
+	a, err := Remote{Path: path}.Read(ctx, "hall")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(a)
+	watched, stop := make(chan Area, 1), make(chan struct{})
+	wctx, cancel := context.WithCancel(ctx)
+	go func() {
+		defer close(stop)
+		Remote{Path: path}.Watch(wctx, "hall", func(a Area) {
+			select {
+			case watched <- a:
+			default:
+			}
+		})
+	}()
+	check(<-watched)
+	cancel()
+	<-stop
+	if left, err := s.Approval(ctx); err != nil || left != 90*time.Second {
+		t.Fatal(left, err)
+	}
+	// The user's own service marks nothing and holds no approval.
+	if left, err := approval(ctx, Local{e}); err != nil || left != 0 {
+		t.Fatal(left, err)
 	}
 }

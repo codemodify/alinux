@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/codemodify/alinux/system-config/engine"
 	"github.com/codemodify/alinux/system-config/rpc"
@@ -57,6 +58,9 @@ func (a asking) Apply(ctx context.Context, r Request, progress func(string)) (*e
 	progress("allowed")
 	return a.Service.Apply(ctx, r, progress)
 }
+
+// Approval holds for three more minutes.
+func (asking) Approval(context.Context) (time.Duration, error) { return 3 * time.Minute, nil }
 
 func TestPage(t *testing.T) {
 	part := &clock{zone: "UTC"}
@@ -161,5 +165,11 @@ func TestPage(t *testing.T) {
 		t.Fatal(err)
 	} else if json.NewDecoder(r.Body).Decode(&command); command.Text != "system-config set time/clock zone=UTC" {
 		t.Errorf("the command is %q", command.Text)
+	}
+	var approval struct{ Left int }
+	if r, err := c.Get(l.URL + "/api/approval"); err != nil {
+		t.Fatal(err)
+	} else if json.NewDecoder(r.Body).Decode(&approval); approval.Left != 180 {
+		t.Errorf("the approval holds %d s", approval.Left)
 	}
 }

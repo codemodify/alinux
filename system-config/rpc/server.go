@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"os/user"
+	"slices"
 	"sync"
 	"time"
 
@@ -23,9 +24,49 @@ type Authorize func(ctx context.Context, who peer.Peer, w Intent, ask func(quest
 // Intent is what a request would change.
 type Intent struct{ Op, Area, Section, Action string }
 
+// Policy is who may change what. Asks and Left may be nil.
+type Policy struct {
+	Authorize Authorize
+	// Asks says whether a change would ask the caller for a password, without asking:
+	// it marks the sections and actions an interface shows them (settings.Section.Admin).
+	Asks func(who peer.Peer, w Intent) bool
+	// Left is how long the caller's approval still holds.
+	Left func(who peer.Peer) time.Duration
+}
+
+// mark sets Admin on what asks the caller for a password, in copies: the engine
+// keeps the area it gave.
+func (p Policy) mark(who peer.Peer, a *settings.Area) {
+	if p.Asks == nil {
+		return
+	}
+	a.Sections = slices.Clone(a.Sections)
+	for i := range a.Sections {
+		s := &a.Sections[i]
+		s.Actions = slices.Clone(s.Actions)
+		s.Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID})
+		for j := range s.Actions {
+			s.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: s.Actions[j].ID})
+		}
+		s.Records = slices.Clone(s.Records)
+		for k := range s.Records {
+			r := &s.Records[k]
+			r.Actions = slices.Clone(r.Actions)
+			for j := range r.Actions {
+				r.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: r.Actions[j].ID})
+			}
+		}
+	}
+}
+
 // Serve answers connections until the listener closes. Anyone on the machine may
 // read; every change asks authorize.
 func Serve(listener net.Listener, e *engine.Engine, authorize Authorize) error {
+	return ServeWith(listener, e, Policy{Authorize: authorize})
+}
+
+// ServeWith is Serve with the whole policy.
+func ServeWith(listener net.Listener, e *engine.Engine, p Policy) error {
 	slots := make(chan struct{}, 32)
 	watchers := &watchers{of: map[string]int{}}
 	for {
@@ -40,7 +81,7 @@ func Serve(listener net.Listener, e *engine.Engine, authorize Authorize) error {
 				// Who watches stays long, and must not keep others out.
 				leave := sync.OnceFunc(func() { <-slots })
 				defer leave()
-				handle(c, e, authorize, watchers, leave)
+				handle(c, e, p, watchers, leave)
 			}()
 		default:
 			c.Close()
@@ -75,7 +116,7 @@ func (w *watchers) leave(uid string) {
 }
 
 // watch sends an area now and after each change, until the interface hangs up.
-func watch(c net.Conn, e *engine.Engine, area string, out *progress) error {
+func watch(c net.Conn, e *engine.Engine, area string, out *progress, mark func(*settings.Area)) error {
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	go func() {
@@ -83,6 +124,7 @@ func watch(c net.Conn, e *engine.Engine, area string, out *progress) error {
 		stop()
 	}()
 	err := e.Watch(ctx, area, func(a settings.Area) {
+		mark(&a)
 		if out.send(reply{Areas: []settings.Area{a}}) != nil {
 			stop()
 		}
@@ -93,7 +135,7 @@ func watch(c net.Conn, e *engine.Engine, area string, out *progress) error {
 	return err
 }
 
-func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watchers, leave func()) {
+func handle(c net.Conn, e *engine.Engine, p Policy, watchers *watchers, leave func()) {
 	_ = c.SetReadDeadline(time.Now().Add(15 * time.Second))
 	in := bufio.NewReader(io.LimitReader(c, maxRequest))
 	line, err := in.ReadBytes('\n')
@@ -128,12 +170,12 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watcher
 	}
 	var result reply
 	if r.Op != "watch" {
-		result, err = respond(who, e, authorize, r, out, ask)
+		result, err = respond(who, e, p, r, out, ask)
 	} else if leave(); !watchers.enter(who.UID) {
 		err = settings.Errorf("", "too many programs of yours are watching settings")
 	} else {
 		defer watchers.leave(who.UID)
-		if err = watch(c, e, r.Area, out); err == nil {
+		if err = watch(c, e, r.Area, out, func(a *settings.Area) { p.mark(who, a) }); err == nil {
 			return
 		}
 	}
@@ -151,7 +193,7 @@ func handle(c net.Conn, e *engine.Engine, authorize Authorize, watchers *watcher
 	_ = out.send(result)
 }
 
-func respond(who peer.Peer, e *engine.Engine, authorize Authorize, r request, out io.Writer, ask func(string) ([]byte, bool)) (reply, error) {
+func respond(who peer.Peer, e *engine.Engine, p Policy, r request, out io.Writer, ask func(string) ([]byte, bool)) (reply, error) {
 	// A change that has started is finished even if the interface goes away.
 	ctx := context.Background()
 	switch r.Op {
@@ -159,7 +201,13 @@ func respond(who peer.Peer, e *engine.Engine, authorize Authorize, r request, ou
 		return reply{Areas: e.Areas()}, nil
 	case "read":
 		a, err := e.Read(ctx, r.Area)
+		p.mark(who, &a)
 		return reply{Areas: []settings.Area{a}}, err
+	case "approval":
+		if p.Left == nil {
+			return reply{}, nil
+		}
+		return reply{Left: int(p.Left(who).Round(time.Second) / time.Second)}, nil
 	case "history":
 		return reply{History: e.History(), Pending: e.Pending()}, nil
 	case "apply", "keep", "undo":
@@ -170,7 +218,7 @@ func respond(who peer.Peer, e *engine.Engine, authorize Authorize, r request, ou
 	if r.Change != nil {
 		w.Area, w.Section, w.Action = r.Change.Area, r.Change.Section, r.Change.Action
 	}
-	if err := authorize(ctx, who, w, ask); err != nil {
+	if err := p.Authorize(ctx, who, w, ask); err != nil {
 		return reply{}, &settings.Error{Code: settings.Denied, Message: err.Error()}
 	}
 	switch r.Op {

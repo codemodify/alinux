@@ -118,3 +118,35 @@ func TestActiveAtTheScreen(t *testing.T) {
 		}
 	}
 }
+
+func TestAsksAndLeft(t *testing.T) {
+	a, _, now := fake()
+	if a.Asks(Caller{UID: 0}, What{Op: "apply", Area: "clock"}) {
+		t.Fatal("root is never asked")
+	}
+	if a.Asks(Caller{UID: 1001}, What{Op: "apply", Area: "power", Section: "screen"}) || !a.Asks(Caller{UID: 1000}, What{Op: "apply", Area: "power", Section: "screen"}) {
+		t.Fatal("brightness is free only at the machine")
+	}
+	if !a.Asks(Caller{UID: 1001}, What{Op: "apply", Area: "clock"}) {
+		t.Fatal("the clock asks")
+	}
+	who := Caller{UID: 1000, PID: 9}
+	if a.Left(who) != 0 {
+		t.Fatal("no approval yet")
+	}
+	ask, _ := answers("right")
+	if err := a.Approve(who, What{Op: "apply", Area: "clock"}, ask); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(time.Minute)
+	if left := a.Left(who); left != 4*time.Minute {
+		t.Fatal(left)
+	}
+	if a.Left(Caller{UID: 1000, PID: 10}) != 0 {
+		t.Fatal("another program holds none")
+	}
+	*now = now.Add(4 * time.Minute)
+	if a.Left(who) != 0 {
+		t.Fatal("ended")
+	}
+}

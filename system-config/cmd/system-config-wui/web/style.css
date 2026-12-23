@@ -98,3 +98,7 @@ dialog .buttons { justify-content: flex-end; }
   border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }
 .command { flex: 1; min-width: 0; overflow: auto; white-space: pre; font-size: 12px; padding: 4px 8px;
   border: 1px solid var(--line); border-radius: 6px; user-select: all; }
+
+/* The mark of what asks for an administrator's password. */
+.lock { display: inline-flex; vertical-align: -2px; margin-right: 6px; opacity: .75; }
+.approval { margin-right: 12px; align-self: center; white-space: nowrap; }

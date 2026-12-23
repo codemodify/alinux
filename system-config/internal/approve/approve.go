@@ -56,14 +56,13 @@ func (a *Approver) Approve(who Caller, w What, ask Ask) error {
 	if who.UID == 0 {
 		return nil
 	}
-	if (power(w) || removable(w) || brightness(w)) && a.Active(who.UID) {
+	if !a.Asks(who, w) {
 		return nil
 	}
-	began, err := a.Start(who.PID)
+	key, err := a.key(who)
 	if err != nil {
-		return errors.New("the caller has ended")
+		return err
 	}
-	key := fmt.Sprintf("%d %d %s", who.UID, who.PID, began)
 	now := a.Now()
 	a.mu.Lock()
 	if until, ok := a.kept[key]; ok && now.Before(until) {
@@ -123,6 +122,40 @@ func (a *Approver) Approve(who Caller, w What, ask Ask) error {
 		question = strings.Join(append(notes, "Password for "+admin), " ")
 	}
 	return Denied
+}
+
+// Asks says whether the change needs an administrator's password from the caller,
+// leaving aside an approval the caller holds now: false for root, and for what the
+// person at the machine may do freely.
+func (a *Approver) Asks(who Caller, w What) bool {
+	if who.UID == 0 {
+		return false
+	}
+	return !((power(w) || removable(w) || brightness(w)) && a.Active(who.UID))
+}
+
+// Left is how long the caller's approval still holds; 0 for none.
+func (a *Approver) Left(who Caller) time.Duration {
+	key, err := a.key(who)
+	if err != nil {
+		return 0
+	}
+	a.mu.Lock()
+	until, ok := a.kept[key]
+	a.mu.Unlock()
+	if left := until.Sub(a.Now()); ok && left > 0 {
+		return left
+	}
+	return 0
+}
+
+// key tells the caller's process from a later one with the same ID.
+func (a *Approver) key(who Caller) (string, error) {
+	began, err := a.Start(who.PID)
+	if err != nil {
+		return "", errors.New("the caller has ended")
+	}
+	return fmt.Sprintf("%d %d %s", who.UID, who.PID, began), nil
 }
 
 // brightness is the screen's brightness.
