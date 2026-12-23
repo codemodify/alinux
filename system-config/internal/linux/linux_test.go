@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -1412,6 +1413,12 @@ func TestDock(t *testing.T) {
 	if err := apply(t, p, Request{Section: "where", Values: Values{"spaces": "some"}}); err == nil {
 		t.Fatal("some workspaces")
 	}
+	groups := `[{"name":"Group","apps":["mail"]}]`
+	dp := p.prefs()
+	dp.Groups = json.RawMessage(groups)
+	if err := p.write(dp); err != nil {
+		t.Fatal(err)
+	}
 	if err := apply(t, p, Request{Section: "buttons", Values: Values{"middle": "close", "wheel": "none"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -1420,6 +1427,9 @@ func TestDock(t *testing.T) {
 	}
 	if b := p.prefs().Buttons; b["middle"] != "close" || b["wheel"] != "none" || len(b) != 2 {
 		t.Fatal(b)
+	}
+	if string(p.prefs().Groups) == "" || !strings.Contains(string(p.prefs().Groups), `"mail"`) {
+		t.Fatal("the dock's groups are lost", string(p.prefs().Groups))
 	}
 	sections, _ = p.Read(ctx)
 	if v := sections[1].Records[0].Values; sections[1].ID != "buttons" || v["middle"] != "close" || v["click"] != "auto" {

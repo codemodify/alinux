@@ -31,6 +31,8 @@ type dockPrefs struct {
 	Labels  bool              `json:"labels,omitempty"`
 	Spaces  string            `json:"spaces,omitempty"`
 	Buttons map[string]string `json:"buttons,omitempty"`
+	// Groups are the sub-docks, set on the dock itself; kept as they are.
+	Groups json.RawMessage `json:"groups,omitempty"`
 }
 
 // dockButtons are what each button can do on an app on the dock, the first as at first,
