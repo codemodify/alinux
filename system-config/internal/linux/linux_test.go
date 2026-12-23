@@ -1412,6 +1412,22 @@ func TestDock(t *testing.T) {
 	if err := apply(t, p, Request{Section: "where", Values: Values{"spaces": "some"}}); err == nil {
 		t.Fatal("some workspaces")
 	}
+	if err := apply(t, p, Request{Section: "buttons", Values: Values{"middle": "close", "wheel": "none"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "buttons", Values: Values{"shift": "fly"}}); err == nil {
+		t.Fatal("Shift flies")
+	}
+	if b := p.prefs().Buttons; b["middle"] != "close" || b["wheel"] != "none" || len(b) != 2 {
+		t.Fatal(b)
+	}
+	sections, _ = p.Read(ctx)
+	if v := sections[1].Records[0].Values; sections[1].ID != "buttons" || v["middle"] != "close" || v["click"] != "auto" {
+		t.Fatal(sections[1])
+	}
+	if err := apply(t, p, Request{Section: "buttons", Values: Values{"middle": "new", "wheel": "cycle"}}); err != nil || p.prefs().Buttons != nil {
+		t.Fatal("back as at first", err, p.prefs().Buttons)
+	}
 	e := experience{h: h, config: "/home/a/.config"}
 	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "familiar"}}); err != nil {
 		t.Fatal(err)

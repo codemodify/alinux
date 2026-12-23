@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 
 	. "github.com/codemodify/alinux/system-config/settings"
 )
@@ -19,16 +20,29 @@ type dock struct {
 
 // dockPrefs keep every field clinux-shell has.
 type dockPrefs struct {
-	Off     bool     `json:"off,omitempty"`
-	Edge    string   `json:"edge,omitempty"`
-	Hide    string   `json:"hide,omitempty"`
-	Size    int      `json:"size,omitempty"`
-	Parts   []string `json:"partsOff,omitempty"`
-	Magnify bool     `json:"magnify,omitempty"`
-	Recent  int      `json:"recent,omitempty"`
-	Screens string   `json:"screens,omitempty"`
-	Labels  bool     `json:"labels,omitempty"`
-	Spaces  string   `json:"spaces,omitempty"`
+	Off     bool              `json:"off,omitempty"`
+	Edge    string            `json:"edge,omitempty"`
+	Hide    string            `json:"hide,omitempty"`
+	Size    int               `json:"size,omitempty"`
+	Parts   []string          `json:"partsOff,omitempty"`
+	Magnify bool              `json:"magnify,omitempty"`
+	Recent  int               `json:"recent,omitempty"`
+	Screens string            `json:"screens,omitempty"`
+	Labels  bool              `json:"labels,omitempty"`
+	Spaces  string            `json:"spaces,omitempty"`
+	Buttons map[string]string `json:"buttons,omitempty"`
+}
+
+// dockButtons are what each button can do on an app on the dock, the first as at first,
+// as clinux-shell has them.
+var dockButtons = []struct {
+	id, title string
+	options   []Option
+}{
+	{"click", "Click", Titled("auto", "Start it, bring it forward or put it away; list several windows", "list", "List its windows", "expose", "Show its windows side by side", "new", "A new window")},
+	{"middle", "Middle click", Titled("new", "A new window", "close", "Close the window in front", "away", "Put its windows away", "expose", "Show its windows side by side", "none", "Nothing")},
+	{"shift", "Shift and a click", Titled("new", "A new window", "close", "Close the window in front", "away", "Put its windows away", "expose", "Show its windows side by side", "none", "Nothing")},
+	{"wheel", "The wheel", Titled("cycle", "Go through its windows", "none", "Nothing")},
 }
 
 var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"downloads", "Downloads"}, {"trash", "Trash"}}
@@ -96,7 +110,17 @@ func (p dock) Read(context.Context) ([]Section, error) {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
 			Values: Values{"shown": SwitchValue(!slices.Contains(dp.Parts, part.id))}})
 	}
-	return []Section{where, parts}, nil
+	buttons := Section{ID: "buttons", Title: "Buttons", Help: "What each does on an app", Export: true}
+	now := Values{}
+	for _, b := range dockButtons {
+		buttons.Fields = append(buttons.Fields, Field{ID: b.id, Title: b.title, Kind: Choice, Required: true, Options: b.options})
+		now[b.id] = b.options[0].Value
+		if v := dp.Buttons[b.id]; slices.ContainsFunc(b.options, func(o Option) bool { return o.Value == v }) {
+			now[b.id] = v
+		}
+	}
+	buttons.Records = single(now)
+	return []Section{where, buttons, parts}, nil
 }
 
 func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
@@ -168,6 +192,27 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 				return nil, Errorf("size", "a size from 24 to 128")
 			}
 			dp.Size = n
+		}
+	case "buttons":
+		for _, b := range dockButtons {
+			v, ok := c.Values[b.id]
+			if !ok {
+				continue
+			}
+			if !slices.ContainsFunc(b.options, func(o Option) bool { return o.Value == v }) {
+				return nil, Errorf(b.id, "not something %s can do", strings.ToLower(b.title))
+			}
+			if dp.Buttons == nil {
+				dp.Buttons = map[string]string{}
+			}
+			if v == b.options[0].Value {
+				delete(dp.Buttons, b.id)
+			} else {
+				dp.Buttons[b.id] = v
+			}
+		}
+		if len(dp.Buttons) == 0 {
+			dp.Buttons = nil
 		}
 	case "parts":
 		if !slices.ContainsFunc(dockParts, func(x struct{ id, title string }) bool { return x.id == c.Key }) {
