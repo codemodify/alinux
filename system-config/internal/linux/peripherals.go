@@ -57,6 +57,8 @@ var scrollSpeeds = Titled("0.1", "×0.1, slowest", "0.3", "×0.3", "0.5", "×0.5
 
 var mainScreen = []Option{{Value: "", Title: "The main screen"}}
 
+var penButtons = Titled("right", "Right-click", "middle", "Middle-click", "none", "Nothing")
+
 var inUse = []Option{{Value: "", Title: "The language in use, which Super+Space changes"}}
 
 var (
@@ -100,10 +102,17 @@ var feels = []feel{
 		{Field{ID: "two_tap", Title: "Two-finger tap", Kind: Choice, Required: true, Options: Titled("lrm", "Right-click, three fingers middle-click", "lmr", "Middle-click, three fingers right-click")}, "TapButtons", asIs},
 	}},
 	{Section{ID: "touchscreens", Title: "Touchscreens", None: "No touchscreen found."}, []string{"touchscreen"}, []knob{knobEnabled, knobScreen}},
-	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobScreen, knobLeft}},
+	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobScreen, knobLeft,
+		{Field{ID: "pressure", Title: "Pen pressure", Kind: Choice, Required: true, Options: Titled(
+			"soft", "Soft: a light touch draws a full line", "usual", "Usual", "firm", "Firm: press harder for a full line")}, "PenPressure", asIs},
+		{Field{ID: "button", Title: "Lower pen button", Kind: Choice, Required: true, Options: penButtons}, "PenButton", asIs},
+		{Field{ID: "button2", Title: "Upper pen button", Kind: Choice, Required: true, Options: penButtons}, "PenButton2", asIs},
+	}},
 }
 
 var connection = Field{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true}
+
+var batteryField = Field{ID: "battery", Title: "Battery", Kind: Text, ReadOnly: true}
 
 // connected says how a device is plugged in, as people say it.
 func connected(bus string) string {
@@ -248,11 +257,14 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 	}
 	var out []Section
 	plain := func(id, title, none string, kinds ...string) Section {
-		s := Section{ID: id, Title: title, List: true, None: none, Fields: []Field{connection}}
+		s := Section{ID: id, Title: title, List: true, None: none, Fields: []Field{connection, batteryField}}
 		for _, d := range of(kinds...) {
 			r := Record{Key: fileName(d.Kind, d.Name), Title: d.Name, Values: Values{"connection": connected(d.Bus)}}
 			if d.Kind == "controller" {
 				r.Actions = []Action{testAction}
+			}
+			if r.Values["battery"] = p.battery(d.Event); r.Values["battery"] == "" {
+				r.Lacks = append(r.Lacks, "battery")
 			}
 			s.Records = append(s.Records, r)
 		}
@@ -261,12 +273,15 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 	for _, f := range feels {
 		s := f.section
 		s.List, s.Pick, s.Export = true, true, false
-		s.Fields = []Field{connection}
+		s.Fields = []Field{connection, batteryField}
 		for _, k := range f.knobs {
 			s.Fields = append(s.Fields, k.field)
 		}
 		for _, d := range of(f.kinds...) {
 			r := knobs(f.knobs).record(d)
+			if r.Values["battery"] = p.battery(d.Event); r.Values["battery"] == "" {
+				r.Lacks = append(r.Lacks, "battery")
+			}
 			own(&r, "screen", screenOptions, ", not plugged in")
 			own(&r, "layout", layoutOptions, ", no longer typed in")
 			if d.Kind == "tablet" {
@@ -345,4 +360,34 @@ func lower(s string) string {
 		return s
 	}
 	return strings.ToLower(s[:1]) + s[1:]
+}
+
+// battery is how full a wireless device's own battery is, as "80%, charging"; "" for none
+// known. The kernel tells of it apart, as a power supply of the device's scope, named
+// with the device's address or saying it in its own device's HID_UNIQ.
+func (p peripherals) battery(event string) string {
+	uniq := strings.ToLower(p.h.line("sys/class/input/" + event + "/device/uniq"))
+	if uniq == "" || event == "" {
+		return ""
+	}
+	for _, b := range p.h.entries("sys/class/power_supply") {
+		if p.h.line(b+"/scope") != "Device" {
+			continue
+		}
+		named := strings.Contains(strings.ToLower(filepath.Base(b)), uniq)
+		if !named && !strings.Contains(strings.ToLower(p.h.read(b+"/device/uevent")), "hid_uniq="+uniq+"\n") {
+			continue
+		}
+		level := p.h.line(b + "/capacity")
+		if level == "" {
+			level = strings.ToLower(p.h.line(b + "/capacity_level")) // full, high, normal, low, critical
+		} else {
+			level += "%"
+		}
+		if status := strings.ToLower(p.h.line(b + "/status")); status == "charging" || status == "full" {
+			level += ", " + status
+		}
+		return level
+	}
+	return ""
 }

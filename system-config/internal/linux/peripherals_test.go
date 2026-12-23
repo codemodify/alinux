@@ -48,6 +48,8 @@ func TestPeripherals(t *testing.T) {
 		{Event: "event5", Name: "SYNA Touchpad", Kind: "touchpad", Bus: "i2c", Now: now, Usual: usual},
 		{Event: "event7", Name: "ELAN Touchscreen", Kind: "touchscreen", Bus: "i2c", Now: map[string]string{"Enabled": "yes", "Screen": ""}, Usual: map[string]string{"Enabled": "yes", "Screen": ""}},
 		{Event: "event9", Name: "USB Mouse", Kind: "mouse", Bus: "usb", Now: map[string]string{"Enabled": "yes", "Speed": "0"}, Usual: map[string]string{"Enabled": "yes", "Speed": "0"}},
+		{Event: "event12", Name: "Wacom Pen", Kind: "tablet", Bus: "usb", Now: map[string]string{"Enabled": "yes", "Screen": "", "LeftHanded": "no", "PenPressure": "usual", "PenButton": "right", "PenButton2": "middle"},
+			Usual: map[string]string{"Enabled": "yes", "Screen": "", "LeftHanded": "no", "PenPressure": "usual", "PenButton": "right", "PenButton2": "middle"}},
 		{Event: "event11", Name: "Desk keyboard", Kind: "keyboard", Bus: "usb", Now: map[string]string{"Layout": "ru"}, Usual: map[string]string{"Layout": ""}},
 	}}
 	p := peripherals{h: h, desk: func() devicesDesktop { return f }, dir: t.TempDir()}
@@ -97,6 +99,18 @@ func TestPeripherals(t *testing.T) {
 	if files, _ = devices.ReadFiles(p.dir); !slices.ContainsFunc(files, func(f devices.File) bool { return f.Device["Screen"] == "HDMI-A-1" }) {
 		t.Fatal(files)
 	}
+	pen := ids["tablets"].Records[0]
+	if pen.Values["pressure"] != "usual" || pen.Values["button2"] != "middle" || pen.Has("battery") {
+		t.Fatal("tablet", pen)
+	}
+	if err := apply(t, p, Request{Section: "tablets", Key: pen.Key, Values: Values{"pressure": "soft", "button": "none"}}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ = devices.ReadFiles(p.dir); !slices.ContainsFunc(files, func(f devices.File) bool {
+		return f.Device["PenPressure"] == "soft" && f.Device["PenButton"] == "none" && f.Device["PenButton2"] == ""
+	}) {
+		t.Fatal(files)
+	}
 	if err := apply(t, p, Request{Section: "keyboards", Key: desk.Key, Values: Values{"layout": "us"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -121,13 +135,20 @@ func TestControllerTest(t *testing.T) {
 	h, _ := host(t, map[string]string{
 		pad + "name": "Xbox Wireless Controller", pad + "id/bustype": "0005", pad + "id/vendor": "045e", pad + "id/product": "0b13",
 		pad + "capabilities/key": "7fff000000000000 0 0 0 0", pad + "capabilities/rel": "0", pad + "capabilities/abs": "3003f", pad + "properties": "0",
-		"dev/input/event8": events.String(),
+		"dev/input/event8": events.String(), pad + "uniq": "AA:BB:CC:DD:EE:FF",
+		"sys/class/power_supply/ps-controller-battery-aa:bb:cc:dd:ee:ff/scope":    "Device",
+		"sys/class/power_supply/ps-controller-battery-aa:bb:cc:dd:ee:ff/capacity": "80",
+		"sys/class/power_supply/ps-controller-battery-aa:bb:cc:dd:ee:ff/status":   "Charging",
+		"sys/class/power_supply/BAT0/scope":                                       "", "sys/class/power_supply/BAT0/capacity": "50",
 	}, nil)
 	p := peripherals{h: h, desk: func() devicesDesktop { return nil }, dir: t.TempDir()}
 	sections, _ := p.Read(ctx)
 	i := slices.IndexFunc(sections, func(s Section) bool { return s.ID == "controllers" })
 	if i < 0 || len(sections[i].Records) != 1 || len(sections[i].Records[0].Actions) != 1 {
 		t.Fatal(sections)
+	}
+	if b := sections[i].Records[0].Values["battery"]; b != "80%, charging" {
+		t.Fatalf("the controller's battery is %q", b)
 	}
 	var out strings.Builder
 	key := sections[i].Records[0].Key
