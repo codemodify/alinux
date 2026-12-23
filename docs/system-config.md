@@ -1,7 +1,9 @@
 # system-config
 
 `system-config` shows and changes a machine's settings, so that nobody has to edit a
-system file. `system-config-tui` is the same in a window in the terminal.
+system file. `system-config-tui` is the same in a window in the terminal, and
+`system-config-wui serve` the same in a web browser on this machine: it prints a link
+that signs in once, and answers only the browser given it (127.0.0.1, port 50190).
 
 ```sh
 system-config                                   # the areas
@@ -45,7 +47,7 @@ system-config import setup.json
 | `internal/approve/` | Who may change the machine: root; the person at the machine to make it sleep, restart or turn off; anyone else with an administrator's password, asked over the interface's own connection and checked with PAM. An approval holds for that program five minutes. No polkit. |
 | `rpc/`, `cmd/system-configd/` | The two services and their sockets |
 | `open/`, `form/` | For interfaces: opening the settings, and forms drawn from descriptions |
-| `cmd/system-config/`, `cmd/system-config-tui/` | The command line and the window |
+| `cmd/system-config/`, `cmd/system-config-tui/`, `cmd/system-config-wui/` | The command line, the window in the terminal, and the web page |
 
 Screens, mouse, dark or light look, sound, disks and apps belong to the logged-in user. A second service,
 `system-configd user`, runs as that user from login on and answers nobody else. Their
@@ -87,6 +89,13 @@ less motion are kept in `~/.config/clinux/`, where clinux's shell, the desktop p
 them to every app; less motion and the fonts go to goframework's look as well. The default apps
 are kept in the person's `mimeapps.list` through `clinux-open`, and the apps run at login are
 the freedesktop autostart entries.
+
+Every peripheral is described by the services, and the windows only draw it: a device's
+model, maker, connection and battery, and its own settings (a keyboard's language, a
+tablet pen's pressure and buttons, a mouse's speed). Screens come with where they stand,
+drawn as boxes to drag (a section with `arrange`, and its `hidden` x and y), which one is
+the main one, and Identify, which shows each screen's name on it. Bluetooth looks for new
+devices for two minutes and lists them under Nearby, to pair in place.
 
 ## Not there yet
 
