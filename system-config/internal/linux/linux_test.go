@@ -1253,3 +1253,25 @@ func TestBluetoothDevices(t *testing.T) {
 		t.Fatal(set)
 	}
 }
+
+// One person may be signed in by itself; nobody, or a person who can not log in, is
+// the choice of none.
+func TestSignIn(t *testing.T) {
+	h, _ := host(t, map[string]string{loginProgram: "",
+		"etc/passwd": "ann:x:1000:1000::/home/ann:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/bash\n",
+		"etc/shadow": "ann:$y$abc:1::::::\nbob:!:1::::::\n"}, nil)
+	p := users{h}
+	sections, _ := p.Read(ctx)
+	if len(sections) != 2 || sections[1].Records[0].Values["automatic"] != nobody || len(sections[1].Fields[0].Options) != 2 {
+		t.Fatal(sections)
+	}
+	if err := apply(t, p, Request{Section: "signin", Values: Values{"automatic": "bob"}}); err == nil {
+		t.Fatal("bob has no password, and was signed in by itself")
+	}
+	if err := apply(t, p, Request{Section: "signin", Values: Values{"automatic": "ann"}}); err != nil || h.read(automaticFile) != "ann\n" {
+		t.Fatal(err, h.read(automaticFile))
+	}
+	if err := apply(t, p, Request{Section: "signin", Values: Values{"automatic": nobody}}); err != nil || h.exists(automaticFile) {
+		t.Fatal(err)
+	}
+}

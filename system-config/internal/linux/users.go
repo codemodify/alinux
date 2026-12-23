@@ -2,6 +2,8 @@ package linux
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -68,7 +70,38 @@ func (p users) Read(context.Context) ([]Section, error) {
 				{ID: "remove", Title: "Remove", Confirm: "Remove the user " + f[0] + "? This can not be undone.", Fields: []Field{
 					{ID: "files", Title: "Delete the user's files too", Kind: Switch}}}}})
 	}
-	return []Section{s}, nil
+	out := []Section{s}
+	if p.h.exists(loginProgram) {
+		out = append(out, p.signIn(s.Records))
+	}
+	return out, nil
+}
+
+// The desktop's login service, and the file that names who it signs in by itself.
+const (
+	loginProgram  = "usr/bin/clinux-login"
+	automaticFile = "etc/clinux-login/automatic"
+	nobody        = "(nobody)" // no user name looks like this
+)
+
+// signIn chooses a person whom the login screen signs in without a password, once
+// after each start of the machine.
+func (p users) signIn(people []Record) Section {
+	options := []Option{{Value: nobody, Title: "Nobody: always ask"}}
+	for _, r := range people {
+		if r.Values["login"] == On {
+			addOption(&options, r.Key, "")
+		}
+	}
+	who := strings.TrimSpace(p.h.read(automaticFile))
+	if who == "" {
+		who = nobody
+	}
+	addOption(&options, who, "")
+	return Section{ID: "signin", Title: "Signing in", Fields: []Field{
+		{ID: "automatic", Title: "Sign in by itself as", Kind: Choice, Required: true, Options: options,
+			Help: "After the machine starts, the desktop opens for this person with no password. Their passwords and keys stay locked until they type their password. Logging out, and locking, still ask"}},
+		Records: single(Values{"automatic": who})}
 }
 
 // shells are the installed ones a person would choose, by name.
@@ -135,6 +168,9 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 	if strings.ContainsAny(c.Values["full_name"], ":,=") {
 		return nil, Errorf("full_name", "a full name has no colon, comma or equals sign")
 	}
+	if c.Section == "signin" {
+		return nil, p.setSignIn(ctx, c.Values["automatic"])
+	}
 	switch c.Action {
 	case "add":
 		name := c.Values["name"]
@@ -189,4 +225,21 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, run("gpasswd", change, c.Key, "wheel")
 	}
 	return nil, nil
+}
+
+func (p users) setSignIn(ctx context.Context, who string) error {
+	if who == nobody || who == "" {
+		if err := os.Remove(p.h.path(automaticFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	sections, err := p.Read(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(sections[0].Records, func(r Record) bool { return r.Key == who && r.Values["login"] == On }) {
+		return Errorf("automatic", "%s can not log in", who)
+	}
+	return p.h.write(automaticFile, who+"\n", 0o644)
 }
