@@ -19,11 +19,12 @@ type dock struct {
 
 // dockPrefs keep every field clinux-shell has.
 type dockPrefs struct {
-	Off   bool     `json:"off,omitempty"`
-	Edge  string   `json:"edge,omitempty"`
-	Hide  string   `json:"hide,omitempty"`
-	Size  int      `json:"size,omitempty"`
-	Parts []string `json:"partsOff,omitempty"`
+	Off     bool     `json:"off,omitempty"`
+	Edge    string   `json:"edge,omitempty"`
+	Hide    string   `json:"hide,omitempty"`
+	Size    int      `json:"size,omitempty"`
+	Parts   []string `json:"partsOff,omitempty"`
+	Magnify bool     `json:"magnify,omitempty"`
 }
 
 var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"trash", "Trash"}}
@@ -62,7 +63,8 @@ func (p dock) Read(context.Context) ([]Section, error) {
 				Options: Titled("covered", "It goes, and comes back at its edge", "never", "Windows leave it room")},
 			{ID: "size", Title: "Size of the pictures", Kind: Choice, Required: true,
 				Options: Titled("32", "Small", "48", "Medium", "64", "Large", "80", "Larger")},
-		}, Records: single(Values{"on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size)})}
+			{ID: "magnify", Title: "Magnify", Help: "The pictures grow in a wave under the pointer", Kind: Switch},
+		}, Records: single(Values{"on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -93,6 +95,9 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 			default:
 				return nil, Errorf("hide", "it goes when covered, or never")
 			}
+		}
+		if v, ok := c.Values["magnify"]; ok {
+			dp.Magnify = v == On
 		}
 		if v, ok := c.Values["size"]; ok {
 			n, err := strconv.Atoi(v)

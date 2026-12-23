@@ -1416,7 +1416,7 @@ func TestDock(t *testing.T) {
 	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "studio"}}); err != nil {
 		t.Fatal(err)
 	}
-	if dp := p.prefs(); dp.Off || dp.Edge != "bottom" {
+	if dp := p.prefs(); dp.Off || dp.Edge != "bottom" || !dp.Magnify {
 		t.Fatal("Studio's dock", dp)
 	}
 }

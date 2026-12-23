@@ -47,7 +47,7 @@ var experiences = []anExperience{
 	{id: "familiar", title: "Familiar", about: "As Windows is: the panel at the bottom with the apps kept on it, Super and a number starts them",
 		panel: panelPrefs{Edge: "bottom", Off: []string{"workspaces", "menus"}}, dock: dockPrefs{Off: true}, frames: "fluent", keys: familiarKeys()},
 	{id: "studio", title: "Studio", about: "As macOS is: a floating panel at the top with the app's menus, a dock at the bottom, workspaces as dots, Mac frames",
-		panel: panelPrefs{Floating: true, Spaces: "dots", Off: []string{"windows"}}, dock: dockPrefs{Edge: "bottom"}, frames: "macos"},
+		panel: panelPrefs{Floating: true, Spaces: "dots", Off: []string{"windows"}}, dock: dockPrefs{Edge: "bottom", Magnify: true}, frames: "macos"},
 	{id: "workbench", title: "Workbench", about: "As KDE and GNOME are: the panel at the bottom with workspaces and windows, Breeze frames",
 		panel: panelPrefs{Edge: "bottom", Off: []string{"menus"}}, dock: dockPrefs{Off: true}, frames: "breeze6"},
 	{id: "keyboard", title: "Keyboard", about: "As Omarchy is: windows tiled, a thin panel of workspaces and status, everything by keys",
