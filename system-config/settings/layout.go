@@ -63,7 +63,7 @@ var Layout = []Group{
 		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}, Related: []string{"vpn", "firewall", "bluetooth"}},
 		{ID: "vpn", Title: "VPN", Help: "Connections to private networks through the internet: WireGuard and OpenVPN", From: []From{all("vpn")}, Related: []string{"network", "firewall"}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}, Devices: true, Related: []string{"sound", "devices"}},
-		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}, Related: []string{"bluetooth", "notifications"}},
+		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{except("sound", "hearing")}, Related: []string{"bluetooth", "notifications"}},
 		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}, Related: []string{"encryption", "devices"}},
 		{ID: "devices", Title: "USB and devices", Help: "What is plugged in, and settings kept for each device", From: []From{only("hardware", "usb"), all("devices")}, Related: []string{"printers", "disks", "bluetooth"}},
 		{ID: "printers", Title: "Printers", Help: "Printers on the network and on USB", From: []From{all("printers")}, Related: []string{"devices", "network"}},
@@ -78,7 +78,7 @@ var Layout = []Group{
 		{ID: "shortcuts", Title: "Keyboard shortcuts", Help: "Every shortcut of the desktop in one place, and your own", From: []From{all("shortcuts")}, Related: []string{"keyboard", "accessibility"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}, Related: []string{"power", "users"}},
-		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, and less motion", From: []From{all("accessibility")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},
+		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, less motion, and mono sound", From: []From{all("accessibility"), only("sound", "hearing")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},
 		{ID: "language", Title: "Languages", Help: "The desktop's language, and the languages to type in. The system itself stays in English", From: []From{all("speech"), only("input", "languages"), all("language")}, Related: []string{"keyboard", "time"}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{

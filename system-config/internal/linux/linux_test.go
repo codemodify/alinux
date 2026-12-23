@@ -491,7 +491,7 @@ func TestSound(t *testing.T) {
 	    {"subject":41,"key":"target.object","type":"Spa:Id","value":"speakers"}]}]`})
 	p := sound{h}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 4 {
+	if err != nil || len(sections) != 5 || sections[4].ID != "hearing" {
 		t.Fatal(sections, err)
 	}
 	out := sections[0].Records[0]

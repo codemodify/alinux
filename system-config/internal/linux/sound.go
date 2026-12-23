@@ -364,7 +364,19 @@ func (p sound) Read(ctx context.Context) ([]Section, error) {
 		}
 		return sec
 	}
-	return []Section{device(true), device(false), stream(true), stream(false)}, nil
+	hearing := Section{ID: "hearing", Title: "Hearing", Export: true, Fields: []Field{
+		{ID: "mono", Title: "Mono sound", Help: "Both ears hear everything: the left and right sides played together", Kind: Switch},
+	}, Records: single(Values{"mono": SwitchValue(p.mono(ctx))})}
+	return []Section{device(true), device(false), stream(true), stream(false), hearing}, nil
+}
+
+// monoSetting is WirePlumber's: every speaker plays left and right together.
+const monoSetting = "node.features.audio.mono"
+
+// mono says whether sound is played in mono: wpctl says "Value: true".
+func (p sound) mono(ctx context.Context) bool {
+	out, err := p.h.Run(ctx, "", "wpctl", "settings", monoSetting)
+	return err == nil && strings.Contains(out, "Value: true")
 }
 
 func soundBus(bus string) string {
@@ -380,6 +392,14 @@ func soundBus(bus string) string {
 }
 
 func (p sound) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Section == "hearing" {
+		if c.Action != "" {
+			return nil, wrongRequest(c)
+		}
+		// Saved, so that it holds after the next login too.
+		_, err := p.h.Run(ctx, "", "wpctl", "settings", "--save", monoSetting, strconv.FormatBool(c.Values["mono"] == On))
+		return nil, err
+	}
 	s, err := p.devices(ctx)
 	if err != nil {
 		return nil, err
