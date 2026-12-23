@@ -31,7 +31,7 @@ type panelPrefs struct {
 
 // The panel's parts that can be turned off, as clinux-shell names them.
 var panelParts = []struct{ id, title string }{
-	{"apps", "Apps"}, {"workspaces", "Workspaces"}, {"windows", "Windows"}, {"clock", "Clock"},
+	{"apps", "Apps"}, {"menus", "Menus of the app in use"}, {"workspaces", "Workspaces"}, {"windows", "Windows"}, {"clock", "Clock"},
 	{"media", "What plays"}, {"tray", "Icons of apps"}, {"language", "Language"}, {"network", "Network"}, {"bluetooth", "Bluetooth"},
 	{"sound", "Sound"}, {"battery", "Battery"}, {"notifications", "Notifications"}, {"quick", "Quick settings"},
 }
