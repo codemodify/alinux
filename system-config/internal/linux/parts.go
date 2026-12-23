@@ -15,7 +15,7 @@ func hasProgram(name string) bool {
 
 // Machine are the settings only an administrator changes.
 func Machine(h *Host) []settings.Part {
-	parts := []settings.Part{machine{h}, hardware{h}, network{h}, proxy{h}, vpn{h}}
+	parts := []settings.Part{machine{h}, health{h}, hardware{h}, network{h}, proxy{h}, vpn{h}}
 	if _, err := os.Stat("/usr/lib/bluetooth/bluetoothd"); err == nil { // a desktop brings Bluetooth; alinux alone has none
 		parts = append(parts, bluetooth{h})
 	}

@@ -80,6 +80,7 @@ func (p services) Read(ctx context.Context) ([]Section, error) {
 			r.Values["state"] = "not running"
 			r.Actions = []Action{{ID: "start", Title: "Start"}}
 		}
+		r.Actions = append(r.Actions, logAction)
 		s.Records = append(s.Records, r)
 	}
 	return []Section{s, p.own(state)}, nil
@@ -128,7 +129,7 @@ func (p services) own(state map[string]string) Section {
 			v["state"] = "failed"
 		}
 		s.Records = append(s.Records, Record{Key: name, Title: name, Values: v, Actions: []Action{
-			{ID: "remove", Title: "Remove", Confirm: "Stop and remove the service " + name + "?"}}})
+			logAction, {ID: "remove", Title: "Remove", Confirm: "Stop and remove the service " + name + "?"}}})
 	}
 	return s
 }
@@ -152,7 +153,17 @@ func ownUnit(name, command, user string) (string, error) {
 	return unit + "Restart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n", nil
 }
 
+// logAction shows what a service wrote last.
+var logAction = Action{ID: "log", Title: "Its log", Help: "The last 300 lines it wrote, the newest last", Long: true, Shows: true}
+
 func (p services) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Action == "log" {
+		unit := c.Key
+		if c.Section == "own" {
+			unit = ownPrefix + c.Key + ".service"
+		}
+		return nil, p.h.Stream(ctx, c.Output, "journalctl", "--unit="+unit, "--lines=300", "--no-pager", "--output=short-iso", "--quiet")
+	}
 	if c.Section == "own" {
 		return p.applyOwn(ctx, c)
 	}

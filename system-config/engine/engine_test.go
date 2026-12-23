@@ -34,7 +34,7 @@ func (f *fake) Read(context.Context) ([]Section, error) {
 		Fields:  []Field{{ID: "admin", Title: "Administrator", Kind: Switch}, {ID: "pin", Title: "PIN", Kind: Secret}},
 		Actions: []Action{{ID: "add", Title: "Add", Fields: []Field{{ID: "name", Title: "Name", Kind: Text, Required: true}, {ID: "admin", Title: "Administrator", Kind: Switch}}}}}
 	for name, v := range f.users {
-		users.Records = append(users.Records, Record{Key: name, Title: name, Values: maps.Clone(v), Actions: []Action{{ID: "remove", Title: "Remove"}}})
+		users.Records = append(users.Records, Record{Key: name, Title: name, Values: maps.Clone(v), Actions: []Action{{ID: "remove", Title: "Remove"}, {ID: "log", Title: "Its log", Shows: true}}})
 	}
 	return []Section{{ID: "link", Title: "Link", KeepWithin: 60, Fields: []Field{
 		{ID: "method", Title: "Method", Kind: Choice, Options: Options("automatic", "manual")},
@@ -51,6 +51,9 @@ func (f *fake) Apply(_ context.Context, c Change) (*Request, error) {
 		return nil, err
 	}
 	switch c.Action {
+	case "log":
+		fmt.Fprintln(c.Output, "the log of", c.Key)
+		return nil, nil
 	case "add":
 		f.users[c.Values["name"]] = Values{"admin": c.Values["admin"]}
 		return &Request{Area: "net", Section: "users", Key: c.Values["name"], Action: "remove"}, nil
@@ -255,5 +258,20 @@ func TestTriedChange(t *testing.T) {
 	// An action is not tried: it is done.
 	if p, err := e.Apply(ctx, "ann", Request{Area: "net", Section: "users", Action: "add", Values: Values{"name": "bo"}, Try: true}, nil); err != nil || p != nil {
 		t.Fatal(p, err)
+	}
+}
+
+func TestShowsIsNotRecorded(t *testing.T) {
+	f := newFake()
+	e := open(t, t.TempDir(), f)
+	var out strings.Builder
+	if _, err := e.Apply(ctx, "ann", Request{Area: "net", Section: "users", Key: "ann", Action: "log"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != "the log of ann\n" {
+		t.Errorf("shown %q", out.String())
+	}
+	if h := e.History(); len(h) != 0 {
+		t.Errorf("a log is in the history: %+v", h)
 	}
 }

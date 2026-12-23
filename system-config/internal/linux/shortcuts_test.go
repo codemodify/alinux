@@ -185,3 +185,45 @@ func TestPrivacy(t *testing.T) {
 		t.Error("changed the access of running apps")
 	}
 }
+
+func TestHealth(t *testing.T) {
+	h, calls := host(t, map[string]string{
+		"sys/class/power_supply/BAT0/type":               "Battery\n",
+		"sys/class/power_supply/BAT0/energy_full":        "30000000\n",
+		"sys/class/power_supply/BAT0/energy_full_design": "50000000\n",
+		"sys/class/thermal/thermal_zone0/temp":           "47000\n",
+		"sys/class/thermal/thermal_zone0/type":           "x86_pkg_temp\n",
+		"proc/meminfo":                                   "MemTotal:       16000000 kB\nMemAvailable:   12000000 kB\n",
+		"proc/uptime":                                    "93784.5 100.0\n",
+	}, map[string]string{
+		"systemctl list-units --state=failed --output=json":                             `[{"unit":"cups.service"}]`,
+		"df --block-size=1 --output=size,avail /":                                       "   1B-blocks      Avail\n100000000000 5000000000\n",
+		"journalctl --priority=err --boot --output=cat --quiet --no-pager --lines=1000": "one\ntwo\n",
+	})
+	p := health{h}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections) != 1 {
+		t.Fatal(sections, err)
+	}
+	v := sections[0].Records[0].Values
+	for field, want := range map[string]string{
+		"summary":  "3 things need a look",
+		"services": "Needs a look: 1 stopped by a failure: cups",
+		"disk":     "Needs a look: 4.7 GiB free of 93.1 GiB (95% used)",
+		"errors":   "2 since it started",
+		"battery":  "Needs a look: Holds 60% of what it held new",
+		"warmth":   "47 °C at its warmest (x86_pkg_temp)",
+		"memory":   "3.8 GiB in use of 15.3 GiB",
+		"running":  "For 1 day, 2 hours",
+	} {
+		if v[field] != want {
+			t.Errorf("%s: %q, not %q", field, v[field], want)
+		}
+	}
+	if err := apply(t, p, Request{Section: "health", Action: "errors"}); err != nil {
+		t.Fatal(err)
+	}
+	if last := (*calls)[len(*calls)-1]; last != "journalctl --priority=err --boot --lines=300 --no-pager --output=short-iso --quiet" {
+		t.Error(last)
+	}
+}

@@ -211,6 +211,10 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 		if change.Values == nil {
 			change.Values = settings.Values{}
 		}
+		if action.Shows { // nothing to record or to undo
+			_, err := p.Apply(ctx, change)
+			return nil, nil, err
+		}
 		entry.Title = about.Title + ": " + action.Title
 		if current.Title != "" {
 			entry.Title += " (" + current.Title + ")"

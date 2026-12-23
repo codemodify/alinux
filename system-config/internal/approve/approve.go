@@ -19,7 +19,12 @@ import (
 )
 
 // What is the change asked for.
-type What struct{ Op, Area, Section, Action string }
+type What struct {
+	Op, Area, Section, Action string
+	// Shows only shows what it finds, as a log: an administrator reads it without a
+	// password, as journalctl lets the administrators' group.
+	Shows bool
+}
 
 // Ask puts a question to the person and gives the answer; ok is false when they give up.
 type Ask func(question string) (answer []byte, ok bool)
@@ -131,7 +136,20 @@ func (a *Approver) Asks(who Caller, w What) bool {
 	if who.UID == 0 {
 		return false
 	}
+	if w.Shows && a.admin(who.UID) {
+		return false
+	}
 	return !((power(w) || removable(w) || brightness(w)) && a.Active(who.UID))
+}
+
+// admin says whether a user is one of the administrators.
+func (a *Approver) admin(uid int) bool {
+	name, err := a.Name(uid)
+	if err != nil {
+		return false
+	}
+	names, err := a.Admins()
+	return err == nil && slices.Contains(names, name)
 }
 
 // Left is how long the caller's approval still holds; 0 for none.

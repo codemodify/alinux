@@ -149,6 +149,9 @@ type Action struct {
 	Confirm string `json:"confirm,omitempty"`
 	// Long actions take minutes and tell their progress.
 	Long bool `json:"long,omitempty"`
+	// Shows actions change nothing: they show what they find, as a log, in their
+	// output. They are not recorded, and reading is all they ask leave for.
+	Shows bool `json:"shows,omitempty"`
 	// Admin is set by the service for a caller the action asks an administrator's
 	// password of, so that an interface can mark it before it is clicked.
 	Admin bool `json:"admin,omitempty"`

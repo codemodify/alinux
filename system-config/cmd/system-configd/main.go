@@ -158,7 +158,7 @@ var policy = rpc.Policy{
 	Authorize: authorize,
 	Asks: func(who peer.Peer, w rpc.Intent) bool {
 		uid, err := strconv.Atoi(who.UID)
-		return err != nil || approver.Asks(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action})
+		return err != nil || approver.Asks(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action, Shows: w.Shows})
 	},
 	Left: func(who peer.Peer) time.Duration {
 		uid, err := strconv.Atoi(who.UID)
@@ -174,5 +174,5 @@ func authorize(ctx context.Context, who peer.Peer, w rpc.Intent, ask func(string
 	if err != nil {
 		return errors.New("unknown caller")
 	}
-	return approver.Approve(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action}, ask)
+	return approver.Approve(approve.Caller{UID: uid, PID: who.PID}, approve.What{Op: w.Op, Area: w.Area, Section: w.Section, Action: w.Action, Shows: w.Shows}, ask)
 }

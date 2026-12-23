@@ -130,6 +130,9 @@ func TestAsksAndLeft(t *testing.T) {
 	if !a.Asks(Caller{UID: 1001}, What{Op: "apply", Area: "clock"}) {
 		t.Fatal("the clock asks")
 	}
+	if a.Asks(Caller{UID: 1000}, What{Op: "apply", Area: "services", Action: "log", Shows: true}) || !a.Asks(Caller{UID: 1001}, What{Op: "apply", Area: "services", Action: "log", Shows: true}) {
+		t.Fatal("a log is free only to an administrator")
+	}
 	who := Caller{UID: 1000, PID: 9}
 	if a.Left(who) != 0 {
 		t.Fatal("no approval yet")

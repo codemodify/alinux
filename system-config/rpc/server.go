@@ -22,7 +22,11 @@ import (
 type Authorize func(ctx context.Context, who peer.Peer, w Intent, ask func(question string) (answer []byte, ok bool)) error
 
 // Intent is what a request would change.
-type Intent struct{ Op, Area, Section, Action string }
+type Intent struct {
+	Op, Area, Section, Action string
+	// Shows is an action that only shows what it finds (settings.Action.Shows).
+	Shows bool
+}
 
 // Policy is who may change what. Asks and Left may be nil.
 type Policy struct {
@@ -46,14 +50,14 @@ func (p Policy) mark(who peer.Peer, a *settings.Area) {
 		s.Actions = slices.Clone(s.Actions)
 		s.Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID})
 		for j := range s.Actions {
-			s.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: s.Actions[j].ID})
+			s.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: s.Actions[j].ID, Shows: s.Actions[j].Shows})
 		}
 		s.Records = slices.Clone(s.Records)
 		for k := range s.Records {
 			r := &s.Records[k]
 			r.Actions = slices.Clone(r.Actions)
 			for j := range r.Actions {
-				r.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: r.Actions[j].ID})
+				r.Actions[j].Admin = p.Asks(who, Intent{Op: "apply", Area: a.ID, Section: s.ID, Action: r.Actions[j].ID, Shows: r.Actions[j].Shows})
 			}
 		}
 	}
@@ -217,6 +221,7 @@ func respond(who peer.Peer, e *engine.Engine, p Policy, r request, out io.Writer
 	w := Intent{Op: r.Op}
 	if r.Change != nil {
 		w.Area, w.Section, w.Action = r.Change.Area, r.Change.Section, r.Change.Action
+		w.Shows = r.Op == "apply" && shows(ctx, e, *r.Change)
 	}
 	if err := p.Authorize(ctx, who, w, ask); err != nil {
 		return reply{}, &settings.Error{Code: settings.Denied, Message: err.Error()}
@@ -262,4 +267,21 @@ func (p *progress) Write(b []byte) (int, error) {
 		_ = p.send(reply{Output: string(b)})
 	}
 	return len(b), nil
+}
+
+// shows says whether a request is of an action that only shows what it finds.
+func shows(ctx context.Context, e *engine.Engine, r settings.Request) bool {
+	if r.Action == "" {
+		return false
+	}
+	a, err := e.Read(ctx, r.Area)
+	if err != nil {
+		return false
+	}
+	s, ok := a.Section(r.Section)
+	if !ok {
+		return false
+	}
+	action, ok := s.Action(r.Key, r.Action)
+	return ok && action.Shows
 }

@@ -597,6 +597,9 @@ func TestServices(t *testing.T) {
 	if err != nil || len(sections[0].Records) != 1 || sections[0].Records[0].Values["state"] != "running" {
 		t.Fatal(sections, err)
 	}
+	if err = apply(t, p, Request{Section: "services", Key: "cups.service", Action: "log"}); err != nil || (*calls)[len(*calls)-1] != "journalctl --unit=cups.service --lines=300 --no-pager --output=short-iso --quiet" {
+		t.Fatal(err, *calls)
+	}
 	if err = apply(t, p, Request{Section: "services", Key: "cups.service", Values: Values{"start": Off}}); err != nil || (*calls)[len(*calls)-1] != "systemctl disable -- cups.service" {
 		t.Fatal(err, *calls)
 	}
