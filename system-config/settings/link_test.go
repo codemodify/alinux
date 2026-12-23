@@ -39,3 +39,21 @@ func TestRelatedPages(t *testing.T) {
 		}
 	}
 }
+
+func TestFileField(t *testing.T) {
+	f := Field{ID: "config", Title: "WireGuard file", Kind: File, Required: true}
+	if err := f.Check("[Interface]\r\n\tPrivateKey = x\n"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "a\x00b", string(make([]byte, MaxFile+1))} {
+		if f.Check(bad) == nil {
+			t.Errorf("%.20q is taken", bad)
+		}
+	}
+	if !File.Private() || !Secret.Private() || Text.Private() {
+		t.Fatal("which kinds are private")
+	}
+	if c := Command("vpn", Section{ID: "connections", Fields: []Field{{ID: "name", Kind: Text}, f}}, "", Values{"name": "Office", "config": "[Interface]"}); c != "system-config set vpn/connections name=Office config=@FILE" {
+		t.Fatal(c)
+	}
+}

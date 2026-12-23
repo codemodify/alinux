@@ -39,7 +39,7 @@ func Export(areas []Area) Setup {
 func settable(fields []Field, values Values) Values {
 	out := Values{}
 	for _, f := range fields {
-		if v, ok := values[f.ID]; ok && !f.ReadOnly && f.Kind != Secret {
+		if v, ok := values[f.ID]; ok && !f.ReadOnly && !f.Kind.Private() {
 			out[f.ID] = v
 		}
 	}

@@ -8,7 +8,7 @@ import (
 // Command is the system-config command line that makes a change: what a window shows
 // under its Apply, so that the same can go in a script. Values are written in the order
 // of the section's fields; a secret is written as "-", which the command reads from
-// standard input, so that it is never shown.
+// standard input, so that it is never shown, and a file's contents as @FILE.
 func Command(area string, s Section, key string, values Values) string {
 	what := area + "/" + s.ID
 	if key != "" {
@@ -19,6 +19,8 @@ func Command(area string, s Section, key string, values Values) string {
 	add := func(id, v string) {
 		if f, ok := s.Field(id); ok && f.Kind == Secret {
 			v = "-"
+		} else if ok && f.Kind == File {
+			v = "@FILE"
 		}
 		words = append(words, quote(id+"="+v))
 		done[id] = true

@@ -187,7 +187,7 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 			v, ok := given[f.ID]
 			if !ok {
 				v = current.Values[f.ID]
-			} else if f.Kind != settings.Secret {
+			} else if !f.Kind.Private() {
 				before[f.ID] = current.Values[f.ID]
 			}
 			if f.Holds() {
@@ -269,7 +269,7 @@ func describe(area settings.Area, section settings.Section, record settings.Reco
 			separator = ": "
 		}
 		title += separator + f.Title
-		if f.Kind != settings.Secret {
+		if !f.Kind.Private() {
 			title += " → " + f.Show(given[f.ID])
 		}
 	}

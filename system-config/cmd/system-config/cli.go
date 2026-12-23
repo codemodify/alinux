@@ -181,7 +181,7 @@ func (c *cli) print(a settings.Area) {
 				indent = "    "
 			}
 			for _, f := range s.Fields {
-				if f.Kind == settings.Secret || f.Kind == settings.Try || f.ReadOnly && r.Values[f.ID] == "" {
+				if f.Kind.Private() || f.Kind == settings.Try || f.ReadOnly && r.Values[f.ID] == "" {
 					continue
 				}
 				name := ""
@@ -243,7 +243,7 @@ func facts(a settings.Area) (map[string]string, []string) {
 				values[at], order = r.Title, append(order, at)
 			}
 			for _, f := range s.Fields {
-				if f.Kind != settings.Secret && f.Kind != settings.Try {
+				if !f.Kind.Private() && f.Kind != settings.Try {
 					path := at + " " + f.ID
 					values[path], order = f.Show(r.Values[f.ID]), append(order, path)
 				}
@@ -354,10 +354,45 @@ func (c *cli) change(what, action string, words []string) error {
 	return c.apply(r)
 }
 
+// file reads a file named as NAME=@PATH, with the rights of whoever runs the command,
+// and gives what it holds.
+func (c *cli) file(f settings.Field, given settings.Values) error {
+	v, ok := given[f.ID]
+	if !ok {
+		if f.Required {
+			return fmt.Errorf("give %s=@FILE, the file to read %s from", f.ID, strings.ToLower(f.Title))
+		}
+		return nil
+	}
+	path, named := strings.CutPrefix(v, "@")
+	if !named || path == "" {
+		return fmt.Errorf("write %s=@FILE: the file to read it from", f.ID)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > settings.MaxFile {
+		return fmt.Errorf("%s is too large for a settings file", path)
+	}
+	text, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	given[f.ID] = string(text)
+	return nil
+}
+
 // secrets fills in passwords. They are never taken from the command line, which
 // other users can see.
 func (c *cli) secrets(fields []settings.Field, given settings.Values, ask bool) error {
 	for _, f := range fields {
+		if f.Kind == settings.File {
+			if err := c.file(f, given); err != nil {
+				return err
+			}
+			continue
+		}
 		if f.Kind != settings.Secret {
 			continue
 		}

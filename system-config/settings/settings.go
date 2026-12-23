@@ -24,7 +24,17 @@ const (
 	// Try is a box to try the section's settings out in, as typing to feel the key
 	// repeat. It holds no value: nothing is read from it or sent.
 	Try Kind = "try"
+	// File is what a file the person picks holds, as a VPN provider's settings: the
+	// interface reads the file, with the person's own rights, and sends what it holds.
+	// Like a secret it is never shown, recorded or exported, for it may hold keys.
+	File Kind = "file"
 )
+
+// MaxFile is the most a File value may hold.
+const MaxFile = 64 << 10
+
+// Private tells whether values of the kind are never shown, recorded or exported.
+func (k Kind) Private() bool { return k == Secret || k == File }
 
 const (
 	On  = "on"
@@ -343,6 +353,18 @@ func (s Section) Action(key, id string) (Action, bool) {
 // Check rejects a value its field does not allow. Control characters are never
 // allowed, so a value can not add lines to a file it ends up in.
 func (f Field) Check(value string) error {
+	if f.Kind == File {
+		// A text file, with its lines.
+		switch {
+		case value == "" && f.Required:
+			return Errorf(f.ID, "%s is required", f.Title)
+		case len(value) > MaxFile:
+			return Errorf(f.ID, "%s is too large for a settings file", f.Title)
+		case !validText(value) || strings.ContainsFunc(value, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' }):
+			return Errorf(f.ID, "%s must be a text file", f.Title)
+		}
+		return nil
+	}
 	if strings.ContainsFunc(value, unicode.IsControl) || !validText(value) {
 		return Errorf(f.ID, "%s must not contain line breaks or control characters", f.Title)
 	}
