@@ -57,6 +57,10 @@ system-config import setup.json
   came. Your own shortcuts start a program. The desktop refuses two things on the same
   keys and says which has them already. Only a desktop that tells of its shortcuts
   (clinux) has the page.
+- **Accessibility.** One page has high contrast, less motion, a colour filter (greys,
+  colours turned round, or for each kind of colour blindness), sticky, slow and bounce
+  keys, and mono sound. The colour filter and the keys are the desktop's (clinux); mono
+  sound is WirePlumber's, saved for the next login.
 
 ## How it is built
 
@@ -120,4 +124,4 @@ devices for two minutes and lists them under Nearby, to pair in place.
 
 ## Not there yet
 
-Printers that need a driver, a recovery key for the encrypted disk, company cable networks (wired 802.1X), a Wi-Fi hotspot, zoom and sticky or slow keys, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
+Printers that need a driver, a recovery key for the encrypted disk, company cable networks (wired 802.1X), a Wi-Fi hotspot, a screen reader, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
