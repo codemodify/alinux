@@ -21,6 +21,9 @@ type fakeDevices struct {
 
 func (f *fakeDevices) inputDevices(context.Context) ([]inputDevice, error) { return f.all, nil }
 func (f *fakeDevices) devicesChanged(context.Context) error                { f.changed++; return nil }
+func (f *fakeDevices) screens(context.Context) ([]screen, error) {
+	return []screen{{Name: "eDP-1"}, {Name: "HDMI-A-1", Model: "Big"}}, nil
+}
 
 func TestPeripherals(t *testing.T) {
 	keyboard := "sys/class/input/event4/device/"
@@ -40,6 +43,7 @@ func TestPeripherals(t *testing.T) {
 	now["Speed"] = "-20"
 	f := &fakeDevices{all: []inputDevice{
 		{Event: "event5", Name: "SYNA Touchpad", Kind: "touchpad", Bus: "i2c", Now: now, Usual: usual},
+		{Event: "event7", Name: "ELAN Touchscreen", Kind: "touchscreen", Bus: "i2c", Now: map[string]string{"Enabled": "yes", "Screen": ""}, Usual: map[string]string{"Enabled": "yes", "Screen": ""}},
 		{Event: "event9", Name: "USB Mouse", Kind: "mouse", Bus: "usb", Now: map[string]string{"Enabled": "yes", "Speed": "0"}, Usual: map[string]string{"Enabled": "yes", "Speed": "0"}},
 	}}
 	p := peripherals{h: h, desk: func() devicesDesktop { return f }, dir: t.TempDir()}
@@ -72,6 +76,16 @@ func TestPeripherals(t *testing.T) {
 	if len(files) != 1 || files[0].Device["Flat"] != "yes" || files[0].Device["TapButtons"] != "lmr" || files[0].Device["Speed"] != "-20" ||
 		files[0].Match["Kind"] != "touchpad" || files[0].Match["Vendor"] != "06cb" || f.changed != 1 {
 		t.Fatal(files, f.changed)
+	}
+	touch := ids["touchscreens"].Records[0]
+	if len(touch.Options["screen"]) != 3 || touch.Options["screen"][2].Title != "Big (HDMI-A-1)" {
+		t.Fatal(touch)
+	}
+	if err := apply(t, p, Request{Section: "touchscreens", Key: touch.Key, Values: Values{"screen": "HDMI-A-1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ = devices.ReadFiles(p.dir); !slices.ContainsFunc(files, func(f devices.File) bool { return f.Device["Screen"] == "HDMI-A-1" }) {
+		t.Fatal(files)
 	}
 	if err := apply(t, p, Request{Section: "mice", Key: m.Records[0].Key, Values: Values{"rotation": "90"}}); err == nil {
 		t.Fatal("a mouse without rotation was turned")

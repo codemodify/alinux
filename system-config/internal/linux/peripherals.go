@@ -55,6 +55,8 @@ type knob struct {
 var scrollSpeeds = Titled("0.1", "×0.1, slowest", "0.3", "×0.3", "0.5", "×0.5", "0.75", "×0.75", "1", "×1, usual", "1.5", "×1.5",
 	"2", "×2", "3", "×3", "4", "×4", "5", "×5", "7", "×7", "9", "×9", "12", "×12", "15", "×15", "20", "×20, fastest")
 
+var mainScreen = []Option{{Value: "", Title: "The main screen"}}
+
 var (
 	knobEnabled = knob{Field{ID: "enabled", Title: "Enabled", Help: "Off, it does nothing", Kind: Switch}, "Enabled", asSwitch}
 	knobLeft    = knob{Field{ID: "left", Title: "Left-handed", Help: "Swaps the left and right buttons", Kind: Switch}, "LeftHanded", asSwitch}
@@ -62,6 +64,7 @@ var (
 	knobSpeed   = knob{Field{ID: "speed", Title: "Pointer speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true}, "Speed", asIs}
 	knobAccel   = knob{Field{ID: "accel", Title: "Pointer acceleration", Help: "A fast move goes further than a slow one of the same length", Kind: Switch}, "Flat", asNotSwitch}
 	knobScroll  = knob{Field{ID: "scroll", Title: "Scrolling speed", Kind: Choice, Required: true, Options: scrollSpeeds}, "ScrollSpeed", asIs}
+	knobScreen  = knob{Field{ID: "screen", Title: "Works on", Help: "The screen it points at, where there are more", Kind: Choice, Options: mainScreen}, "Screen", asIs}
 	knobNatural = knob{Field{ID: "natural", Title: "Invert scroll direction", Help: "The page follows the fingers, as on a phone", Kind: Switch}, "Natural", asSwitch}
 )
 
@@ -92,8 +95,8 @@ var feels = []feel{
 		{Field{ID: "tap_lock", Title: "Lift the finger briefly while dragging", Help: "The drag goes on for a moment", Kind: Switch}, "TapLock", asSwitch},
 		{Field{ID: "two_tap", Title: "Two-finger tap", Kind: Choice, Required: true, Options: Titled("lrm", "Right-click, three fingers middle-click", "lmr", "Middle-click, three fingers right-click")}, "TapButtons", asIs},
 	}},
-	{Section{ID: "touchscreens", Title: "Touchscreens", None: "No touchscreen found."}, []string{"touchscreen"}, []knob{knobEnabled}},
-	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobLeft}},
+	{Section{ID: "touchscreens", Title: "Touchscreens", None: "No touchscreen found."}, []string{"touchscreen"}, []knob{knobEnabled, knobScreen}},
+	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobScreen, knobLeft}},
 }
 
 var connection = Field{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true}
@@ -183,6 +186,22 @@ func (p peripherals) list(ctx context.Context) []inputDevice {
 
 func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 	all := p.list(ctx)
+	// The screens a touchscreen or a tablet may work on.
+	screenOptions := mainScreen
+	if desk, ok := p.desk().(interface {
+		screens(context.Context) ([]screen, error)
+	}); ok {
+		if found, err := desk.screens(ctx); err == nil {
+			screenOptions = slices.Clone(mainScreen)
+			for _, one := range found {
+				title := one.Name
+				if one.Model != "" {
+					title = one.Model + " (" + one.Name + ")"
+				}
+				screenOptions = append(screenOptions, Option{Value: one.Name, Title: title})
+			}
+		}
+	}
 	of := func(kinds ...string) []inputDevice {
 		var out []inputDevice
 		seen := map[string]bool{}
@@ -216,6 +235,12 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 		}
 		for _, d := range of(f.kinds...) {
 			r := knobs(f.knobs).record(d)
+			if r.Has("screen") {
+				r.Options = map[string][]Option{"screen": screenOptions}
+				if _, known := FindOption(screenOptions, r.Values["screen"]); !known {
+					r.Options["screen"] = append(slices.Clone(screenOptions), Option{Value: r.Values["screen"], Title: r.Values["screen"] + ", not plugged in"})
+				}
+			}
 			if d.Kind == "tablet" {
 				r.Actions = []Action{testAction}
 			}
