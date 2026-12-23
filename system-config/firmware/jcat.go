@@ -13,7 +13,8 @@ import (
 // file name, each with blobs (a PKCS#7 signature, a checksum...).
 type jcatFile struct {
 	Items []struct {
-		ID    string `json:"Id"`
+		ID      string   `json:"Id"`
+		Aliases []string `json:"AliasIds"`
 		Blobs []struct {
 			Kind  int    `json:"Kind"`
 			Flags int    `json:"Flags"`
@@ -48,8 +49,8 @@ func Signatures(jcat []byte, name string) ([][]byte, error) {
 	}
 	var out [][]byte
 	for _, item := range f.Items {
-		if item.ID != name {
-			continue
+		if item.ID != name && !contains(item.Aliases, name) {
+			continue // LVFS names its file by its build, firmware.xml.zst only as an alias
 		}
 		for _, b := range item.Blobs {
 			if b.Kind != jcatPKCS7 {

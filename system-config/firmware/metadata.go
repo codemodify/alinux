@@ -6,11 +6,15 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
+	"slices"
 	"strings"
+
+	zstd "goframework.io/codecs-compress-zstd"
 )
 
 // MetadataURL is where LVFS keeps what is new, and its signature beside it (.jcat).
-const MetadataURL = "https://cdn.fwupd.org/downloads/firmware.xml.gz"
+const MetadataURL = "https://cdn.fwupd.org/downloads/firmware.xml.zst"
 
 // CapsuleProtocol is the update protocol of capsules the firmware installs itself: the
 // only kind updated here.
@@ -31,9 +35,19 @@ type Release struct {
 	Container string // the archive's SHA-256, hex
 	Content   string // the capsule's SHA-256 within the archive, hex
 	Size      int64  // the archive's size, if told
+	Requires  []Requirement
 }
 
-// Parse reads LVFS's metadata, gzipped or not, and keeps the capsule releases it can
+// Requirement is what a release asks of the machine before it may be installed.
+type Requirement struct {
+	What    string // "vendor", "self" (the part's own version), "part" (another part's), "hardware"
+	Compare string // eq, regex, ge, ...
+	Version string // what is compared with, in the release's version form
+	Class   string // the other part, for "part"
+	IDs     []string
+}
+
+// Parse reads LVFS's metadata, zstd-packed, gzipped or plain, and keeps the capsule releases it can
 // trust to be what they say: a component that asks for more than the machine's firmware
 // table can tell (hardware ids, other parts, child devices) is left out.
 func Parse(r io.Reader) ([]Release, error) {
@@ -41,7 +55,11 @@ func Parse(r io.Reader) ([]Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
+	if bytes.HasPrefix(data, []byte{0x28, 0xb5, 0x2f, 0xfd}) {
+		if data, err = zstd.Decode(nil, data); err != nil {
+			return nil, fmt.Errorf("firmware metadata: %w", err)
+		}
+	} else if bytes.HasPrefix(data, []byte{0x1f, 0x8b}) {
 		z, err := gzip.NewReader(bytes.NewReader(data))
 		if err != nil {
 			return nil, err
@@ -56,19 +74,23 @@ func Parse(r io.Reader) ([]Release, error) {
 	}
 	var out []Release
 	for _, c := range doc.Components {
-		if c.Type != "firmware" || !c.plain() {
+		if c.Type != "firmware" {
 			continue
 		}
-		format, protocol := Plain, ""
+		requires, ok := c.requirements()
+		if !ok {
+			continue
+		}
+		format, protocol, known := "", "", true
 		for _, v := range c.Custom {
 			switch v.Key {
-			case "LVFS::VersionFormat":
-				format = v.Value
+			case "LVFS::VersionFormat": // given twice, the last is the one the part uses
+				format, known = v.Value, KnownFormat(v.Value)
 			case "LVFS::UpdateProtocol":
 				protocol = v.Value
 			}
 		}
-		if protocol != CapsuleProtocol {
+		if protocol != CapsuleProtocol || !known {
 			continue
 		}
 		var classes []string
@@ -87,7 +109,7 @@ func Parse(r io.Reader) ([]Release, error) {
 			}
 			rel := Release{Component: c.ID, Name: c.Name, Vendor: c.Developer, Classes: classes,
 				Version: v, Text: r.Version, Format: format, Urgency: r.Urgency,
-				Summary: strings.TrimSpace(c.Summary)}
+				Summary: strings.TrimSpace(c.Summary), Requires: requires}
 			r.pick(&rel)
 			if rel.Location == "" || rel.Container == "" {
 				continue // nothing to check the archive by
@@ -98,13 +120,18 @@ func Parse(r io.Reader) ([]Release, error) {
 	return out, nil
 }
 
-// Newer is the newest release for each part that is newer than what it runs and that the
-// firmware still takes, by part class. Parts with none are left out.
-func Newer(parts []Part, releases []Release) map[string]Release {
+// Newer is the newest release for each part that is newer than what it runs, that the
+// firmware still takes, and whose requirements the machine meets, by part class. Parts
+// with none are left out.
+func Newer(parts []Part, releases []Release, m Machine) map[string]Release {
 	out := map[string]Release{}
+	ids := m.HardwareIDs()
 	for _, p := range parts {
 		for _, r := range releases {
 			if !contains(r.Classes, p.Class) || r.Version <= p.Version || r.Version < p.Lowest {
+				continue
+			}
+			if !r.met(p, parts, m, ids) {
 				continue
 			}
 			if best, ok := out[p.Class]; !ok || r.Version > best.Version {
@@ -141,6 +168,9 @@ type xmlComponent struct {
 		Items []struct {
 			XMLName xml.Name
 			Text    string `xml:",chardata"`
+			Compare string `xml:"compare,attr"`
+			Version string `xml:"version,attr"`
+			Depth   string `xml:"depth,attr"`
 		} `xml:",any"`
 	} `xml:"requires"`
 	Releases []xmlRelease `xml:"releases>release"`
@@ -150,18 +180,108 @@ type xmlComponent struct {
 	} `xml:"custom>value"`
 }
 
-// plain says the component asks nothing beyond a version of fwupd, which is no matter
-// here: anything else (hardware ids, other parts' versions) this updater cannot check.
-func (c xmlComponent) plain() bool {
+// requirements reads what the component asks of the machine. A version of fwupd is no
+// matter here; anything this updater cannot check leaves the component out (false).
+func (c xmlComponent) requirements() ([]Requirement, bool) {
 	if c.Requires == nil {
-		return true
+		return nil, true
 	}
+	var out []Requirement
 	for _, r := range c.Requires.Items {
-		if r.XMLName.Local != "id" || strings.TrimSpace(r.Text) != "org.freedesktop.fwupd" {
+		text := strings.TrimSpace(r.Text)
+		req := Requirement{Compare: r.Compare, Version: r.Version}
+		switch {
+		case r.XMLName.Local == "id" && text == "org.freedesktop.fwupd":
+			continue
+		case r.XMLName.Local == "hardware":
+			req.What = "hardware"
+			for _, id := range strings.Split(strings.ToLower(text), "|") {
+				if IsGUID(id) {
+					req.IDs = append(req.IDs, id)
+				}
+			}
+			if len(req.IDs) == 0 {
+				return nil, false
+			}
+		case r.XMLName.Local == "firmware" && r.Depth == "" && text == "vendor-id":
+			req.What = "vendor"
+		case r.XMLName.Local == "firmware" && r.Depth == "" && text == "":
+			req.What = "self"
+		case r.XMLName.Local == "firmware" && r.Depth == "" && IsGUID(strings.ToLower(text)):
+			req.What, req.Class = "part", strings.ToLower(text)
+		default:
+			return nil, false
+		}
+		out = append(out, req)
+	}
+	return out, true
+}
+
+// met says whether the machine meets every requirement of the release, for part p.
+func (r Release) met(p Part, parts []Part, m Machine, ids []string) bool {
+	for _, q := range r.Requires {
+		switch q.What {
+		case "hardware":
+			if !slices.ContainsFunc(q.IDs, func(id string) bool { return slices.Contains(ids, id) }) {
+				return false
+			}
+		case "vendor":
+			// The firmware's vendor id is its BIOS maker's, as fwupd names it; FMP parts have none.
+			vendor, ok := m["BiosVendor"]
+			if p.Kind == FMP || !ok || !matchVendor(q, "DMI:"+vendor) {
+				return false
+			}
+		case "self":
+			if !compareVersion(p.Version, q, r.Format) {
+				return false
+			}
+		case "part":
+			i := slices.IndexFunc(parts, func(o Part) bool { return o.Class == q.Class })
+			if i < 0 || !compareVersion(parts[i].Version, q, r.Format) {
+				return false
+			}
+		default:
 			return false
 		}
 	}
 	return true
+}
+
+func matchVendor(q Requirement, vendor string) bool {
+	switch q.Compare {
+	case "eq":
+		return slices.Contains(strings.Split(q.Version, "|"), vendor)
+	case "regex":
+		re, err := regexp.Compile(q.Version)
+		return err == nil && re.MatchString(vendor)
+	}
+	return false
+}
+
+// compareVersion compares a part's version with a requirement's. A version not in the
+// release's form is read by its count of numbers ("0.0.00" is any version at all).
+func compareVersion(have uint32, q Requirement, format string) bool {
+	want, err := ParseVersion(q.Version, format)
+	if err != nil {
+		if want, err = ParseVersion(q.Version, ""); err != nil {
+			return false
+		}
+	}
+	switch q.Compare {
+	case "eq":
+		return have == want
+	case "ne":
+		return have != want
+	case "lt":
+		return have < want
+	case "le":
+		return have <= want
+	case "gt":
+		return have > want
+	case "ge":
+		return have >= want
+	}
+	return false
 }
 
 type xmlRelease struct {

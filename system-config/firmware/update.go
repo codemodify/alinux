@@ -48,14 +48,18 @@ func (u Updater) Check(ctx context.Context) ([]Part, map[string]Release, error) 
 	if err := u.ready(); err != nil {
 		return parts, nil, err
 	}
-	releases, err := u.metadata(ctx)
+	releases, err := u.Releases(ctx)
 	if err != nil {
 		return parts, nil, err
 	}
-	return parts, Newer(parts, releases), nil
+	return parts, Newer(parts, releases, ReadMachine(u.Root)), nil
 }
 
-func (u Updater) metadata(ctx context.Context) ([]Release, error) {
+// Releases fetches the makers' metadata, checks its signature and reads it.
+func (u Updater) Releases(ctx context.Context) ([]Release, error) {
+	if err := u.ready(); err != nil {
+		return nil, err
+	}
 	data, err := u.Get(ctx, MetadataURL)
 	if err != nil {
 		return nil, err

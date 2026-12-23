@@ -94,7 +94,8 @@ const metadataXML = `<?xml version="1.0"?>
   <id>com.maker.board.firmware</id><name>Board</name><summary>The board's firmware</summary>
   <developer_name>Maker</developer_name>
   <provides><firmware type="flashed">` + boardClass + `</firmware></provides>
-  <requires><id compare="ge" version="1.5.0">org.freedesktop.fwupd</id></requires>
+  <requires><id compare="ge" version="1.5.0">org.freedesktop.fwupd</id>
+   <firmware compare="regex" version="DMI:Maker.*|DMI:Old">vendor-id</firmware></requires>
   <releases>
    <release version="1.0.70" urgency="high">
     <location>https://example.org/board-70.cab</location>
@@ -113,11 +114,27 @@ const metadataXML = `<?xml version="1.0"?>
   <custom><value key="LVFS::VersionFormat">triplet</value><value key="LVFS::UpdateProtocol">org.uefi.capsule</value></custom>
  </component>
  <component type="firmware">
+  <id>com.maker.board.newer</id><name>Board</name>
+  <provides><firmware type="flashed">` + boardClass + `</firmware></provides>
+  <requires><firmware compare="ge" version="1.0.60"/><firmware compare="eq" version="DMI:Maker Inc.">vendor-id</firmware></requires>
+  <releases><release version="1.0.99"><location>https://example.org/child.cab</location>
+   <checksum type="sha256" target="container">c</checksum></release></releases>
+  <custom><value key="LVFS::VersionFormat">triplet</value><value key="LVFS::UpdateProtocol">org.uefi.capsule</value></custom>
+ </component>
+ <component type="firmware">
   <id>com.maker.board.special</id><name>Board, one model</name>
   <provides><firmware type="flashed">` + boardClass + `</firmware></provides>
   <requires><hardware>6de5d951-d755-576b-bd09-c5cf66b27234</hardware></requires>
   <releases><release version="9.0.0"><location>https://example.org/x.cab</location>
    <checksum type="sha256" target="container">x</checksum></release></releases>
+  <custom><value key="LVFS::VersionFormat">triplet</value><value key="LVFS::UpdateProtocol">org.uefi.capsule</value></custom>
+ </component>
+ <component type="firmware">
+  <id>com.maker.board.child</id><name>Board</name>
+  <provides><firmware type="flashed">` + boardClass + `</firmware></provides>
+  <requires><firmware compare="ge" version="1" depth="1">child</firmware></requires>
+  <releases><release version="5.0.0"><location>https://example.org/child.cab</location>
+   <checksum type="sha256" target="container">c</checksum></release></releases>
   <custom><value key="LVFS::VersionFormat">triplet</value><value key="LVFS::UpdateProtocol">org.uefi.capsule</value></custom>
  </component>
  <component type="firmware">
@@ -144,7 +161,7 @@ func TestParse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(releases) != 3 {
+	if len(releases) != 5 {
 		t.Fatal(releases)
 	}
 	r := releases[0]
@@ -156,14 +173,27 @@ func TestParse(t *testing.T) {
 		t.Error(releases[1])
 	}
 	parts := []Part{{Class: boardClass, Version: 0x01000044, Lowest: 0x01000000}, {Class: dockClass, Version: 1}}
-	newer := Newer(parts, releases)
-	if len(newer) != 1 || newer[boardClass].Text != "1.0.70" {
+	maker := Machine{"BiosVendor": "Maker Inc."}
+	newer := Newer(parts, releases, maker)
+	if len(newer) != 1 || newer[boardClass].Text != "1.0.99" {
 		t.Error(newer)
 	}
-	if n := Newer([]Part{{Class: boardClass, Version: 0x01000046}}, releases); len(n) != 0 {
+	// The release for one model: only on a machine of it (its hardware id is LENOVO's).
+	lenovo := Machine{"BiosVendor": "Maker Inc.", "Manufacturer": "LENOVO"}
+	if n := Newer(parts, releases, lenovo); n[boardClass].Text != "9.0.0" {
+		t.Error("the model's own release", n)
+	}
+	// All but the model's are for a board whose firmware Maker made; 1.0.99 from 1.0.60 on.
+	if n := Newer(parts, releases, Machine{"BiosVendor": "Other"}); len(n) != 0 {
+		t.Error("another maker's board", n)
+	}
+	if n := Newer([]Part{{Class: boardClass, Version: 0x01000020}}, releases, maker); n[boardClass].Text != "1.0.70" {
+		t.Error("too old for 1.0.99", n)
+	}
+	if n := Newer([]Part{{Class: boardClass, Version: 0x01000063}}, releases, maker); len(n) != 0 {
 		t.Error("up to date", n)
 	}
-	if n := Newer([]Part{{Class: boardClass, Version: 1, Lowest: 0x02000000}}, releases); len(n) != 0 {
+	if n := Newer([]Part{{Class: boardClass, Version: 1, Lowest: 0x02000000}}, releases, maker); len(n) != 0 {
 		t.Error("below the lowest the firmware takes", n)
 	}
 }
@@ -261,6 +291,8 @@ func TestCapsuleFor(t *testing.T) {
 // stood in for.
 func TestInstall(t *testing.T) {
 	root := table(t, map[string]string{"fw_class": boardClass, "fw_type": "1", "fw_version": "0x01000044"})
+	os.MkdirAll(filepath.Join(root, DMI), 0o755)
+	os.WriteFile(filepath.Join(root, DMI, "bios_vendor"), []byte("Maker Old\n"), 0o644) // 1.0.70's maker, not 1.0.99's
 	good := capsule(boardClass, persistAcrossReset)
 	archive := []byte("the cab archive")
 	meta := strings.ReplaceAll(strings.ReplaceAll(metadataXML, "CONTAINER70", sum(archive)), "CONTENT70", sum(good))
@@ -273,7 +305,7 @@ func TestInstall(t *testing.T) {
 			case MetadataURL:
 				return metaGz, nil
 			case MetadataURL + ".jcat":
-				return jcatFor(t, "firmware.xml.gz", "-----BEGIN bad", "-----BEGIN good"), nil
+				return jcatFor(t, "firmware.xml.zst", "-----BEGIN bad", "-----BEGIN good"), nil
 			case "https://example.org/board-70.cab":
 				return archive, nil
 			}
@@ -326,5 +358,28 @@ func TestInstall(t *testing.T) {
 	parts, newer, err := off.Check(context.Background())
 	if !errors.Is(err, ErrNotYet) || len(parts) != 1 || newer != nil {
 		t.Error(parts, newer, err)
+	}
+}
+
+func TestShortForms(t *testing.T) {
+	for _, c := range []struct {
+		v      uint32
+		format string
+		text   string
+	}{
+		{0x00012800, DellBIOS, "1.40.0"}, {0x01100000, DellBIOSMSB, "1.16.0"}, {0x03000d07, Surface, "3.13.7"},
+	} {
+		if got := FormatVersion(c.v, c.format); got != c.text {
+			t.Errorf("%x %s: %s, want %s", c.v, c.format, got, c.text)
+		}
+		if got, err := ParseVersion(c.text, c.format); err != nil || got != c.v {
+			t.Errorf("%s %s: %x %v, want %x", c.text, c.format, got, err, c.v)
+		}
+	}
+	if v, err := ParseVersion("88.4.8459", ""); err != nil || v != 88<<24|4<<16|8459 {
+		t.Error("no form given", v, err)
+	}
+	if KnownFormat("intel-me") {
+		t.Error("intel-me is not read here")
 	}
 }

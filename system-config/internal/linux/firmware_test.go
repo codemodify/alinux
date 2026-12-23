@@ -1,24 +1,57 @@
 package linux
 
 import (
+	"io"
+	"slices"
 	"testing"
+
+	"github.com/codemodify/alinux/system-config/firmware"
+	. "github.com/codemodify/alinux/system-config/settings"
 )
+
+const fwEntry = "sys/firmware/efi/esrt/entries/entry0/"
+const fwClass = "a4b51dca-8f99-4a89-9e5d-aa4e9b0a9e8a"
 
 // Firmware: the parts in the firmware's table, what they run and how the last update went.
 func TestFirmware(t *testing.T) {
-	const e = "sys/firmware/efi/esrt/entries/entry0/"
-	h, _ := host(t, map[string]string{
-		e + "fw_class": "a4b51dca-8f99-4a89-9e5d-aa4e9b0a9e8a", e + "fw_type": "1", e + "fw_version": "68",
-		e + "last_attempt_version": "70", e + "last_attempt_status": "7",
+	h, calls := host(t, map[string]string{
+		fwEntry + "fw_class": fwClass, fwEntry + "fw_type": "1", fwEntry + "fw_version": "68",
+		fwEntry + "last_attempt_version": "70", fwEntry + "last_attempt_status": "7",
 	}, nil)
-	sections, err := firmwarePage{h}.Read(ctx)
+	p := firmwarePage{h}
+	sections, err := p.Read(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := sections[0].Records
 	if len(r) != 1 || r[0].Values["kind"] != "The machine's firmware" || r[0].Values["version"] != "68" ||
-		r[0].Values["last"] != "Failed: the battery was too low, version 70" {
+		r[0].Values["last"] != "Failed: the battery was too low, version 70" || r[0].Values["update"] != "Not looked for yet" || len(r[0].Actions) != 0 {
 		t.Fatal(r)
+	}
+	if err := apply(t, p, Request{Section: "devices", Action: "refresh"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "system-firmware check") {
+		t.Error(*calls)
+	}
+	// What system-firmware check found: an update, offered and installed through it.
+	if err := firmware.SaveFound(h.path("/"), firmware.Found{At: firmware.Found{}.At.AddDate(2026, 0, 0),
+		Updates: map[string]firmware.Release{fwClass: {Name: "Board", Text: "0.0.72", Format: firmware.Triplet, Summary: "Safer"}}}); err != nil {
+		t.Fatal(err)
+	}
+	sections, _ = p.Read(ctx)
+	r = sections[0].Records
+	if r[0].Title != "Board" || r[0].Values["update"] != "0.0.72: Safer" || r[0].Values["version"] != "0.0.68" || len(r[0].Actions) != 1 {
+		t.Fatal(r)
+	}
+	if err := apply(t, p, Request{Section: "devices", Key: fwClass, Action: "update"}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "system-firmware update "+fwClass) {
+		t.Error(*calls)
+	}
+	if _, err := p.Apply(ctx, Change{Request: Request{Section: "devices", Key: "1f9b42a0-2d2e-4c39-a3e4-5b8c8d3b9e11", Action: "update"}, Output: io.Discard}); err == nil {
+		t.Error("a part with no update found")
 	}
 }
 
