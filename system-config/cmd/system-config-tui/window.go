@@ -41,6 +41,9 @@ type window struct {
 	held  map[string]settings.Values
 	forms map[string]*form.Form // the records shown, by "area/section/record"
 	bar   *ui.Flex              // Reset and Apply, under the page
+	// part is the section to bring into view once the page is drawn, as a settings
+	// link names it.
+	part string
 	// approved is until when an administrator's approval of this program's changes
 	// holds, as the service said after the last change.
 	approved time.Time
@@ -140,7 +143,10 @@ func (w *window) start() {
 			w.list.SetCount(len(w.rows))
 			w.list.SetSelected(0)
 			w.list.Focus()
-			if w.current == "" {
+			switch {
+			case w.current != "": // a settings link named it
+				w.goTo(w.current, w.part)
+			default:
 				w.show(areas[0].ID)
 			}
 			w.settle(pending)
@@ -218,6 +224,19 @@ func focusFirst(widget ui.Widget) bool {
 }
 
 func (w *window) refresh() { w.show(w.current) }
+
+// goTo shows a page, chosen in the list too, and brings a section of it into view if
+// part is not "".
+func (w *window) goTo(page, part string) {
+	for i, r := range w.rows {
+		if r.area >= 0 && w.areas[r.area].ID == page {
+			w.list.SetSelected(i)
+		}
+	}
+	w.part = part
+	w.current = ""
+	w.show(page)
+}
 
 // show reads an area and draws its page.
 func (w *window) show(area string) {
@@ -330,11 +349,36 @@ func (w *window) draw(a settings.Area, again bool) {
 	if len(a.Sections) == 0 {
 		w.message("This machine has nothing to set here.", a)
 	}
+	var wanted ui.Widget
 	for _, s := range a.Sections {
-		w.page.Add(w.section(a, s, rows[s.ID]))
+		box := w.section(a, s, rows[s.ID])
+		if s.ID == w.part {
+			wanted = box
+		}
+		w.page.Add(box)
+	}
+	if len(a.Related) > 0 {
+		// Pages people look for next.
+		title := widgets.NewLabel("Related settings")
+		title.SetTone(widgets.ToneAccent)
+		var links []ui.Widget
+		for _, r := range a.Related {
+			b := widgets.NewButton(r.Title, func() { w.goTo(r.ID, "") })
+			b.SetName("related/" + r.ID)
+			links = append(links, b)
+		}
+		row := ui.Row(links...)
+		row.SetGap(2)
+		w.page.Add(ui.Column(title, row))
 	}
 	w.bar.SetHidden(len(w.forms) == 0)
 	w.marks()
+	if w.part != "" {
+		w.part = ""
+		if wanted != nil && focusFirst(wanted) {
+			return
+		}
+	}
 	if inForm != "" {
 		if f := w.forms[inForm]; f != nil && f.Item(field) != nil {
 			ui.NodeOf(f.Item(field).Field()).Focus()

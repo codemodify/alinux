@@ -7,15 +7,20 @@ import (
 	"os"
 
 	"github.com/codemodify/alinux/system-config/open"
+	"github.com/codemodify/alinux/system-config/settings"
 	ui "goframework.io/terminal-ui"
 )
 
 func main() {
-	if len(os.Args) > 1 {
-		fmt.Fprintln(os.Stderr, "Usage: system-config-tui\n\nsystem-config does the same from the command line.")
-		os.Exit(2)
-	}
 	w := newWindow()
+	if len(os.Args) > 1 {
+		page, part, ok := settings.ParseLink(os.Args[1])
+		if !ok || len(os.Args) > 2 {
+			fmt.Fprintln(os.Stderr, "Usage: system-config-tui [PAGE[/SECTION] | settings:PAGE[/SECTION]]\n\nPAGE is the page to open, such as network. system-config does the same from the command line.")
+			os.Exit(2)
+		}
+		w.current, w.part = page, part
+	}
 	service, err := open.Settings(w.askPassword)
 	if err == nil {
 		w.service = service

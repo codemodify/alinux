@@ -25,7 +25,9 @@ type machine struct {
 	guard  int
 }
 
-func (m *machine) About() Area { return Area{ID: "time", Title: "Date and time"} }
+func (m *machine) About() Area {
+	return Area{ID: "time", Title: "Date and time", Related: []Related{{ID: "time", Title: "Clock again"}}}
+}
 func (m *machine) Read(context.Context) ([]Section, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -330,4 +332,21 @@ func TestAdminMarks(t *testing.T) {
 	if s := w.approval(); s != "Approved for another minute" {
 		t.Fatal(s)
 	}
+}
+
+func TestLinks(t *testing.T) {
+	_, w, d := start(t, 50)
+	d.Wait(func() bool { return d.Find("related/time") != nil })
+	w.app.Do(func() { ui.NodeOf(d.Find("related/time")).Focus() })
+	see(t, d, "Related settings", "Clock again")
+	d.Press("enter")
+	// The page linked to opens at its top.
+	d.Wait(func() bool { return w.scroll.Offset() == 0 })
+	see(t, d, "Time zone")
+	// A link naming a section brings it into view: the Wi-Fi networks' list.
+	w.app.Do(func() { w.goTo("time", "wifi") })
+	d.Wait(func() bool {
+		f := w.app.Focused()
+		return f != nil && strings.HasPrefix(ui.NodeOf(f).Name(), "rows/wifi")
+	})
 }
