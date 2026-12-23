@@ -25,9 +25,10 @@ type dockPrefs struct {
 	Size    int      `json:"size,omitempty"`
 	Parts   []string `json:"partsOff,omitempty"`
 	Magnify bool     `json:"magnify,omitempty"`
+	Recent  int      `json:"recent,omitempty"`
 }
 
-var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"trash", "Trash"}}
+var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"downloads", "Downloads"}, {"trash", "Trash"}}
 
 func (dock) About() Area {
 	return Area{ID: "dock", Title: "Dock", Help: "The apps kept and those open, on an edge of their own"}
@@ -53,6 +54,13 @@ func (p dock) Read(context.Context) ([]Section, error) {
 	if size < 24 || size > 128 {
 		size = 48
 	}
+	recent := strconv.Itoa(dp.Recent)
+	switch {
+	case dp.Recent == 0:
+		recent = "3"
+	case dp.Recent < 0:
+		recent = "0"
+	}
 	where := Section{ID: "where", Title: "Dock", Export: true,
 		Help: "While there is a dock, the panel does not show the apps: the dock does. On the panel's edge, it goes across from it",
 		Fields: []Field{
@@ -64,7 +72,9 @@ func (p dock) Read(context.Context) ([]Section, error) {
 			{ID: "size", Title: "Size of the pictures", Kind: Choice, Required: true,
 				Options: Titled("32", "Small", "48", "Medium", "64", "Large", "80", "Larger")},
 			{ID: "magnify", Title: "Magnify", Help: "The pictures grow in a wave under the pointer", Kind: Switch},
-		}, Records: single(Values{"on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
+			{ID: "recent", Title: "Apps used lately", Help: "Kept on the dock a while after their windows close", Kind: Choice, Required: true,
+				Options: Titled("0", "None", "1", "One", "3", "Three", "5", "Five")},
+		}, Records: single(Values{"recent": recent, "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -94,6 +104,20 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 				dp.Hide = "never"
 			default:
 				return nil, Errorf("hide", "it goes when covered, or never")
+			}
+		}
+		if v, ok := c.Values["recent"]; ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 0 || n > 5 {
+				return nil, Errorf("recent", "from none to five")
+			}
+			switch n {
+			case 0:
+				dp.Recent = -1
+			case 3:
+				dp.Recent = 0
+			default:
+				dp.Recent = n
 			}
 		}
 		if v, ok := c.Values["magnify"]; ok {
