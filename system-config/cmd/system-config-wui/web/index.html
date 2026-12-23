@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <nav class="side">
+    <input id="search" type="search" placeholder="Search" aria-label="Search the settings">
+    <ul id="pages" role="list"></ul>
+  </nav>
+  <main>
+    <header class="top">
+      <div>
+        <h1 id="title">Settings</h1>
+        <p id="help" class="muted"></p>
+      </div>
+      <button id="changes" type="button">Changes…</button>
+    </header>
+    <div id="page" class="page"><p class="muted">Reading…</p></div>
+    <footer id="bar" class="bar" hidden>
+      <span id="status" class="muted"></span>
+      <button id="reset" type="button">Reset</button>
+      <button id="apply" type="button" class="primary">Apply</button>
+    </footer>
+  </main>
+</div>
+<div id="keep" class="keep" hidden>
+  <span id="keep-text"></span>
+  <button id="keep-undo" type="button">Undo now</button>
+  <button id="keep-yes" type="button" class="primary">Keep</button>
+</div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<dialog id="dialog"><form method="dialog" id="dialog-form"></form></dialog>
+</body>
+</html>

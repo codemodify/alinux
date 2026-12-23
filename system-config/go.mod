@@ -3,8 +3,10 @@ module github.com/codemodify/alinux/system-config
 go 1.27.0
 
 require (
+	goframework.io/app-spec v0.0.7
 	goframework.io/cliflags v0.0.7
 	goframework.io/networking-connections v0.0.7
+	goframework.io/networking-http-server v0.0.7
 	goframework.io/system-dbus v0.0.7
 	goframework.io/system-native-dl v0.0.7
 	goframework.io/terminal v0.0.7
