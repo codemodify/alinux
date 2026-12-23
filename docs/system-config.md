@@ -52,6 +52,11 @@ system-config import setup.json
   with your own rights, and its keys are never shown or recorded. Company Wi-Fi
   (802.1X: PEAP, TTLS, or a certificate) is joined from the Wi-Fi list: Connect asks
   how the network signs in. Company cable networks (wired 802.1X) are not there yet.
+- **Keyboard shortcuts.** One page has every shortcut of the desktop, by group, with the
+  keys that do it now; give one other keys, several, or none, and put all back as they
+  came. Your own shortcuts start a program. The desktop refuses two things on the same
+  keys and says which has them already. Only a desktop that tells of its shortcuts
+  (clinux) has the page.
 
 ## How it is built
 
@@ -115,4 +120,4 @@ devices for two minutes and lists them under Nearby, to pair in place.
 
 ## Not there yet
 
-Printers that need a driver, a recovery key for the encrypted disk, Wi-Fi with a company login (802.1X), VPN, a Wi-Fi hotspot, zoom and sticky or slow keys, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
+Printers that need a driver, a recovery key for the encrypted disk, company cable networks (wired 802.1X), a Wi-Fi hotspot, zoom and sticky or slow keys, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
