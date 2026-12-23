@@ -83,3 +83,21 @@ func vendorInterface(d usb.Device) bool {
 		})
 	})
 }
+
+// Open opens the first reader among devices that a driver drives: ErrNoReader for none.
+func Open(devices []usb.Device) (Device, error) {
+	var last error = ErrNoReader
+	for _, d := range devices {
+		for _, r := range Find([]usb.Device{d}) {
+			if r.Driver == "" {
+				continue
+			}
+			dev, err := drivers[r.Driver].open(d)
+			if err == nil {
+				return dev, nil
+			}
+			last = fmt.Errorf("%s: %w", r, err)
+		}
+	}
+	return nil, last
+}

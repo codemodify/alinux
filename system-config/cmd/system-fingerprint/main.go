@@ -85,6 +85,8 @@ func main() {
 		err = c.Delete(ctx, arg(2))
 	case "touch":
 		err = touch(arg(2))
+	case "probe":
+		err = probe()
 	default:
 		usage()
 	}
@@ -94,7 +96,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: system-fingerprint readers | status | enroll FINGER | verify | delete [FINGER] | serve | touch NAME")
+	fmt.Fprintln(os.Stderr, "usage: system-fingerprint readers | probe | status | enroll FINGER | verify | delete [FINGER] | serve | touch NAME")
 	fmt.Fprintln(os.Stderr, "fingers:", strings.Join(fingerprint.Fingers, " "))
 	os.Exit(2)
 }
@@ -113,6 +115,24 @@ func found() ([]fingerprint.Reader, error) {
 		return nil, err
 	}
 	return fingerprint.Find(devices), nil
+}
+
+// probe opens the reader straight (as root, with the service stopped) and says what it is.
+func probe() error {
+	devices, err := usb.Devices()
+	if err != nil {
+		return err
+	}
+	d, err := fingerprint.Open(devices)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	fmt.Println(d.Name(), "is ready:", d.Stages(), "touches to enrol")
+	if f, ok := d.(interface{ Firmware() string }); ok {
+		fmt.Println("firmware", f.Firmware())
+	}
+	return nil
 }
 
 // serve answers on the socket until stopped.
@@ -136,7 +156,11 @@ func serve(ctx context.Context) error {
 			if virtual != nil {
 				return virtual, nil
 			}
-			return nil, fingerprint.ErrNoReader // drivers come with real readers to write them against
+			devices, err := usb.Devices()
+			if err != nil {
+				return nil, err
+			}
+			return fingerprint.Open(devices)
 		},
 		Peer: fingerprint.PeerUID,
 	}
