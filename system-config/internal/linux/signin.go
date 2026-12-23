@@ -2,9 +2,6 @@ package linux
 
 import (
 	"context"
-	"crypto/pbkdf2"
-	"crypto/rand"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,20 +10,18 @@ import (
 	"strings"
 
 	. "github.com/codemodify/alinux/system-config/settings"
+	password "goframework.io/auth-password"
 )
 
 // signin are the person's own ways to unlock the screen besides the password: a PIN, and
 // their fingers on the reader (fprintd). The first login after a start always needs the
 // password (the owner, 2026-12-23). clinux's window-manager/internal/pin is the other
-// end of the PIN's file: the same place and the same slow hash.
+// end of the PIN's file: the same place, and goframework's password hash (Argon2id).
 type signin struct {
 	h      *Host
 	state  string // XDG_STATE_HOME
 	finger bool   // fprintd is there
 }
-
-// pinRounds and pinFile as clinux's internal/pin has them.
-const pinRounds = 600_000
 
 func (p signin) pinFile() string { return filepath.Join(p.state, "clinux", "pin") }
 
@@ -36,9 +31,9 @@ func (signin) About() Area {
 
 func (p signin) hasPIN() bool {
 	var k struct {
-		Hash []byte `json:"hash"`
+		Hash string `json:"hash"`
 	}
-	return json.Unmarshal([]byte(p.h.read(p.pinFile())), &k) == nil && len(k.Hash) > 0
+	return json.Unmarshal([]byte(p.h.read(p.pinFile())), &k) == nil && k.Hash != ""
 }
 
 // me is the person this runs for.
@@ -141,17 +136,17 @@ func validPIN(pin string) bool {
 }
 
 func (p signin) setPIN(pin string) error {
-	salt := make([]byte, 16)
-	rand.Read(salt)
-	hash, err := pbkdf2.Key(sha256.New, pin, salt, pinRounds, 32)
+	h, err := password.New(password.Policy{})
+	if err != nil {
+		return err
+	}
+	hash, err := h.Hash(context.Background(), pin)
 	if err != nil {
 		return err
 	}
 	data, err := json.Marshal(struct {
-		Salt   []byte `json:"salt"`
-		Hash   []byte `json:"hash"`
-		Rounds int    `json:"rounds"`
-	}{salt, hash, pinRounds})
+		Hash string `json:"hash"`
+	}{hash})
 	if err != nil {
 		return err
 	}

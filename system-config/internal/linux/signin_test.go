@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	. "github.com/codemodify/alinux/system-config/settings"
+	password "goframework.io/auth-password"
 )
 
 // Sign-in options: a PIN set twice the same, kept as clinux-lock reads it (a slow hash,
@@ -33,12 +34,13 @@ func TestSignin(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := h.read(p.pinFile())
-	var k struct {
-		Salt, Hash []byte
-		Rounds     int
-	}
-	if json.Unmarshal([]byte(text), &k) != nil || len(k.Hash) != 32 || len(k.Salt) != 16 || k.Rounds != pinRounds || strings.Contains(text, "2468") {
+	var k struct{ Hash string }
+	if json.Unmarshal([]byte(text), &k) != nil || !strings.HasPrefix(k.Hash, "$argon2id$") || strings.Contains(text, "2468") {
 		t.Fatal(text)
+	}
+	h2, _ := password.New(password.Policy{})
+	if ok, _, err := h2.Verify(ctx, "2468", k.Hash); !ok || err != nil {
+		t.Fatal("the PIN kept is not the one set", err)
 	}
 	sections, _ = p.Read(ctx)
 	if !strings.HasPrefix(sections[0].Records[0].Values["state"], "Set") {

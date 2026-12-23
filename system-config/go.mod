@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	goframework.io/app-spec v0.0.7
+	goframework.io/auth-password v0.0.7
 	goframework.io/cliflags v0.0.7
 	goframework.io/networking-connections v0.0.7
 	goframework.io/networking-http-server v0.0.7
