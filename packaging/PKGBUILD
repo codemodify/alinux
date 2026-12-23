@@ -69,7 +69,7 @@ package_system-config() {
   depends=(cryptsetup hwdata iproute2 kmod nftables pam systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'cups: printers' 'glibc-locales: all languages')
   local from="$ALINUX_SOURCE/system-config"
-  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-backup" "$srcdir/system-wired-auth"
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-wired-auth"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"
@@ -77,10 +77,6 @@ package_system-config() {
   install -Dm644 "$from/systemd/system-config-authority.conf" "$pkgdir/usr/share/dbus-1/system.d/system-config-authority.conf"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"
-  # A copy of each person's files each day, once they set up a backup (Settings, Backup).
-  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" "$from/systemd/user/system-backup.service" "$from/systemd/user/system-backup.timer"
-  install -d "$pkgdir/usr/lib/systemd/user/timers.target.wants"
-  ln -s ../system-backup.timer "$pkgdir/usr/lib/systemd/user/timers.target.wants/system-backup.timer"
   install -Dm644 "$from/pam/system-config" "$pkgdir/usr/lib/pam.d/system-config"
   # An update without working settings or firewall is refused.
   # Rules for hypridle until a person sets their own.

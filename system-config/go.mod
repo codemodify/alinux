@@ -6,9 +6,7 @@ require (
 	goframework.io/app-spec v0.0.7
 	goframework.io/auth-password v0.0.7
 	goframework.io/cliflags v0.0.7
-	goframework.io/codecs-compress-zstd v0.0.7
 	goframework.io/cryptography-hash-md4 v0.0.7
-	goframework.io/cryptography-kdf-argon2 v0.0.7
 	goframework.io/networking-connections v0.0.7
 	goframework.io/networking-http-server v0.0.7
 	goframework.io/system-dbus v0.0.7

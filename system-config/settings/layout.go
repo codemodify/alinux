@@ -100,7 +100,6 @@ var Layout = []Group{
 		{ID: "users", Title: "Users", Help: "Who can log in, and who may change the machine", From: []From{all("users")}, Related: []string{"groups", "lock", "encryption"}},
 		{ID: "groups", Title: "Groups", Help: "Groups of users, to share files and access among them", From: []From{all("groups")}, Related: []string{"users"}},
 		{ID: "updates", Title: "Updates", Help: "New versions, going back, and extra system software", From: []From{all("updates")}, Related: []string{"install", "encryption"}},
-		{ID: "backup", Title: "Backup", Help: "Copies of your files on a drive or a network folder, encrypted, by day, week and month", From: []From{all("backup")}, Related: []string{"disks", "updates"}},
 		{ID: "firmware", Title: "Firmware", Help: "Updates from the makers of the machine's parts: its board, disks and docks", From: []From{all("firmware")}, Related: []string{"updates", "health"}},
 		{ID: "encryption", Title: "Disk encryption", Help: "Protects your files if the machine is lost", From: []From{all("encryption")}, Related: []string{"disks", "users"}},
 		{ID: "firewall", Title: "Firewall", Help: "What other machines can reach here", From: []From{all("firewall")}, Related: []string{"network", "vpn", "remote", "graphics"}},
