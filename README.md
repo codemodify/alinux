@@ -30,6 +30,8 @@ contents matter. The design and its state are in [design.md](design.md).
 | `sudo system-update` | Update. alinux: in place, with pacman. blinux: prepare a new system copy for the next restart |
 | `sudo system-update back` | alinux: start the previous kernel once. blinux: return to the previous system |
 | `system-update status` | Show the kernels or systems on this machine |
+| `sudo system-firmware list` | Show the firmware UEFI can update. Updates from the makers (LVFS) come once goframework can check their signatures (R999, R1000) |
+| `system-wired-auth@CARD` | Sign a cable card in to a company network (802.1X); Settings, Network starts it |
 
 Extra Arch packages, such as drivers, are added with
 `system-config do updates add name=PACKAGE`. The next update builds them into the new system.
