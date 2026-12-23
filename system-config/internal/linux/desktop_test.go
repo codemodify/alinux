@@ -330,6 +330,16 @@ func TestKeyboard(t *testing.T) {
 	if err := apply(t, p, Request{Section: "keys", Values: Values{"model": "nonesuch"}}); err == nil {
 		t.Fatal("a keyboard that is not there")
 	}
+	// Num Lock as it was when the desktop ended, or on, or off.
+	if err := apply(t, p, Request{Section: "keys", Values: Values{"numlock": "last"}}); err != nil || !d.in.NumLockLast {
+		t.Fatal(err, d.in)
+	}
+	if sections, _ = p.Read(ctx); sections[i].Records[0].Values["numlock"] != "last" {
+		t.Fatal(sections[i].Records[0].Values)
+	}
+	if err := apply(t, p, Request{Section: "keys", Values: Values{"numlock": On}}); err != nil || d.in.NumLockLast || !d.in.NumLock {
+		t.Fatal(err, d.in)
+	}
 	if err := Check(keys.Fields, Values{"try": "typed"}, false); err == nil {
 		t.Fatal("the test area was taken as a setting")
 	}

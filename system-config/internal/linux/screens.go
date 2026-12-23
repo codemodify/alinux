@@ -454,11 +454,14 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 func (p pointer) keys(i input) Section {
 	s := Section{ID: "keys", Title: "Keyboard", Export: true}
 	values := Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)}
+	if i.NumLockLast {
+		values["numlock"] = "last"
+	}
 	if models := p.models(); len(models) > 0 {
 		s.Fields = append(s.Fields, Field{ID: "model", Title: "Model", Help: "The kind of keyboard, for its extra keys", Kind: Choice, Options: models})
 		values["model"] = i.Model
 	}
-	s.Fields = append(s.Fields, Field{ID: "numlock", Title: "Num Lock on at start", Kind: Switch})
+	s.Fields = append(s.Fields, Field{ID: "numlock", Title: "Num Lock at start", Kind: Choice, Required: true, Options: p.numLocks()})
 	delay := Field{ID: "delay", Title: "Key repeat delay", Help: "How long a key is held before it repeats", Kind: Number, Unit: "ms", Min: 100, Max: 2000, Required: true}
 	rate := Field{ID: "rate", Title: "Key repeat rate", Kind: Number, Unit: "repeats/s", Min: 1, Max: 100, Required: true}
 	if p.d.draws() { // the switch, then its delay and rate on the same line
@@ -469,6 +472,15 @@ func (p pointer) keys(i input) Section {
 	s.Fields = append(s.Fields, delay, rate, Field{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try})
 	s.Records = single(values)
 	return s
+}
+
+// numLocks are how Num Lock can be when the desktop starts.
+func (p pointer) numLocks() []Option {
+	all := Titled(On, "Turned on", Off, "Turned off")
+	if p.d.draws() {
+		all = append(all, Option{Value: "last", Title: "As it was last time"})
+	}
+	return all
 }
 
 // models are the kinds of keyboard to choose from, where the desktop takes one.
@@ -532,6 +544,10 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 	switch c.Section {
 	case "keys":
 		i.RepeatDelay, i.RepeatRate, i.NumLock = number("delay"), number("rate"), on("numlock")
+		if _, ok := FindOption(p.numLocks(), c.Values["numlock"]); !ok {
+			return nil, Errorf("numlock", "Num Lock can not be %q at start", c.Values["numlock"])
+		}
+		i.NumLockLast = c.Values["numlock"] == "last"
 		if p.d.draws() {
 			i.NoRepeat = !on("repeat")
 		}
