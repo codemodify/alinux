@@ -261,7 +261,7 @@ func TestGraphics(t *testing.T) {
 // Another language is made for the person alone, and their session told; English undoes it.
 func TestSpeech(t *testing.T) {
 	h, calls := host(t, map[string]string{"usr/share/i18n/SUPPORTED": "en_US.UTF-8 UTF-8\nde_DE.UTF-8 UTF-8\nde_DE ISO-8859-1\n",
-		"home/a/.local/share/system-config/locales/de_DE.UTF-8/LC_CTYPE": ""}, nil)
+		"home/a/.local/share/system-config/locales/de_DE.UTF-8/LC_CTYPE": "", "home/a/.local/share/system-config/locales/en_US.UTF-8/LC_CTYPE": ""}, nil)
 	p := speech{h: h, config: "/home/a/.config", data: "/home/a/.local/share"}
 	sections, _ := p.Read(ctx)
 	f, _ := FindField(sections[0].Fields, "language")
@@ -276,8 +276,30 @@ func TestSpeech(t *testing.T) {
 		(*calls)[0] != "localedef --quiet -i de_DE -f UTF-8 /home/a/.local/share/system-config/locales/de_DE.UTF-8" {
 		t.Fatal(env, *calls)
 	}
-	if err := apply(t, p, Request{Section: "desktop", Values: Values{"language": "en_US.UTF-8"}}); err != nil || h.exists("home/a/.config/environment.d/60-system-config-language.conf") {
+	// Formats of another country.
+	if err := apply(t, p, Request{Section: "formats", Values: Values{"region": "en_US.UTF-8"}}); err != nil {
 		t.Fatal(err)
+	}
+	env = h.read("home/a/.config/environment.d/60-system-config-language.conf")
+	if !strings.Contains(env, "LANG=de_DE.UTF-8\n") || !strings.Contains(env, "LC_TIME=en_US.UTF-8\n") || !strings.Contains(env, "LC_MONETARY=en_US.UTF-8\n") {
+		t.Fatal(env)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Values: Values{"language": "en_US.UTF-8"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "formats", Values: Values{"region": asLanguage}}); err != nil || h.exists("home/a/.config/environment.d/60-system-config-language.conf") {
+		t.Fatal(err, h.read("home/a/.config/environment.d/60-system-config-language.conf"))
+	}
+}
+
+func TestFormatsExample(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		"usr/share/i18n/locales/de_DE": "LC_NUMERIC\ndecimal_point   \"<U002C>\"\nthousands_sep   \".\"\nEND LC_NUMERIC\nLC_TIME\nd_fmt   \"%d.%m.%Y\"\nEND LC_TIME\n",
+		"usr/share/i18n/locales/de_AT": "LC_NUMERIC\ncopy \"de_DE\"\nEND LC_NUMERIC\nLC_TIME\ncopy \"de_DE\"\nEND LC_TIME\n",
+	}, nil)
+	p := speech{h: h}
+	if e := p.example("de_AT.UTF-8"); e != "31.12.2026, 1.234,5" {
+		t.Errorf("%q", e)
 	}
 }
 
