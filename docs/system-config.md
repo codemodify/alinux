@@ -46,6 +46,12 @@ system-config import setup.json
 - **Some changes are final:** removing a user, changing a password, setting the clock,
   and creating or removing a sandbox. The history says so.
 - **The firewall is on** in a new installation, and nothing is open.
+- **VPN.** The VPN page adds a WireGuard connection from the provider's `.conf`, through
+  systemd-networkd alone, or an OpenVPN one from its `.ovpn` where OpenVPN is installed
+  (clinux has it). A file is read by the window, or by the command (`config=@FILE`),
+  with your own rights, and its keys are never shown or recorded. Company Wi-Fi
+  (802.1X: PEAP, TTLS, or a certificate) is joined from the Wi-Fi list: Connect asks
+  how the network signs in. Company cable networks (wired 802.1X) are not there yet.
 
 ## How it is built
 
