@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -164,6 +165,12 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 		}
 		if err = settings.Check(section.Fields, given, false); err != nil {
 			return nil, nil, err
+		}
+		for id := range given {
+			if !current.Has(id) {
+				f, _ := settings.FindField(section.Fields, id)
+				return nil, nil, settings.Errorf(id, "%s has no %s", current.Title, strings.ToLower(f.Title))
+			}
 		}
 		change.Values = settings.Values{}
 		before := settings.Values{}

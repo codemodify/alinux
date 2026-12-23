@@ -35,6 +35,32 @@ type directAnswer struct {
 	Input     input
 	Touchpad  bool
 	Languages []typed
+	Devices   []inputDevice
+}
+
+// inputDevice is a keyboard, mouse, touchpad, touchscreen or tablet as the desktop
+// tells of it: its settings in the keys of the device files, what it has now and what it
+// has without a file of its own. It has only the keys of what it can do.
+type inputDevice struct {
+	Event, Name, Kind, Vendor, Product, Bus string
+	Now, Usual                              map[string]string
+}
+
+// devicesDesktop is a desktop that sets each input device by itself.
+type devicesDesktop interface {
+	inputDevices(ctx context.Context) ([]inputDevice, error)
+	// devicesChanged has it read the device files again.
+	devicesChanged(ctx context.Context) error
+}
+
+func (d direct) inputDevices(ctx context.Context) ([]inputDevice, error) {
+	a, err := d.talk(ctx, map[string]bool{"ask": true})
+	return a.Devices, err
+}
+
+func (d direct) devicesChanged(ctx context.Context) error {
+	_, err := d.talk(ctx, map[string]bool{"devices": true})
+	return err
 }
 
 func (direct) talk(ctx context.Context, request any) (a directAnswer, err error) {
@@ -115,4 +141,10 @@ func (r running) animates() bool                                { return r.now()
 func (r running) draws() bool                                   { return r.now().draws() }
 func (r running) show(ctx context.Context, all, now wanted, replace bool) error {
 	return r.now().show(ctx, all, now, replace)
+}
+
+// devices is the desktop that sets each input device by itself, if the one that runs does.
+func (r running) devices() devicesDesktop {
+	d, _ := r.now().(devicesDesktop)
+	return d
 }

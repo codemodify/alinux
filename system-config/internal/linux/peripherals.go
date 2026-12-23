@@ -1,0 +1,275 @@
+package linux
+
+import (
+	"cmp"
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/codemodify/alinux/system-config/devices"
+	. "github.com/codemodify/alinux/system-config/settings"
+)
+
+// peripherals are the keyboards, mice, touchpads, touchscreens, drawing tablets and game
+// controllers plugged in now, each with its own settings, as KDE has them: a device is
+// chosen, and all it can do is shown. Its settings are a device file of the person's
+// own, kept for when it comes again; the desktop reads it and says what each device can
+// do and has. Without such a desktop the devices are only told of.
+type peripherals struct {
+	h *Host
+	// desk is the desktop that sets each device, or nil for none.
+	desk func() devicesDesktop
+	dir  string // the person's device files
+}
+
+func newPeripherals(h *Host, d desktop) peripherals {
+	home, _ := os.UserHomeDir()
+	p := peripherals{h: h, dir: filepath.Join(home, devices.UserDir), desk: func() devicesDesktop { return nil }}
+	if r, ok := d.(running); ok {
+		p.desk = r.devices
+	}
+	return p
+}
+
+func (peripherals) About() Area {
+	return Area{ID: "peripherals", Title: "Input devices", Help: "Keyboards, mice, touchpads, touchscreens, drawing tablets and game controllers"}
+}
+
+// How a field is kept in a device file.
+const (
+	asIs         = iota // the same value
+	asSwitch            // yes or no
+	asNotSwitch         // no or yes: the switch says the opposite of the key
+	asButtonDrag        // a switch for ScrollMethod "button"; off is "none"
+)
+
+// knob is a setting of a device: its field, and the key of the device files it is.
+type knob struct {
+	field Field
+	key   string
+	as    int
+}
+
+var scrollSpeeds = Titled("0.1", "×0.1, slowest", "0.3", "×0.3", "0.5", "×0.5", "0.75", "×0.75", "1", "×1, usual", "1.5", "×1.5",
+	"2", "×2", "3", "×3", "4", "×4", "5", "×5", "7", "×7", "9", "×9", "12", "×12", "15", "×15", "20", "×20, fastest")
+
+var (
+	knobEnabled = knob{Field{ID: "enabled", Title: "Enabled", Help: "Off, it does nothing", Kind: Switch}, "Enabled", asSwitch}
+	knobLeft    = knob{Field{ID: "left", Title: "Left-handed", Help: "Swaps the left and right buttons", Kind: Switch}, "LeftHanded", asSwitch}
+	knobMiddle  = knob{Field{ID: "middle", Title: "Press both buttons to middle-click", Help: "Clicks come a little later", Kind: Switch}, "MiddleClick", asSwitch}
+	knobSpeed   = knob{Field{ID: "speed", Title: "Pointer speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true}, "Speed", asIs}
+	knobAccel   = knob{Field{ID: "accel", Title: "Pointer acceleration", Help: "A fast move goes further than a slow one of the same length", Kind: Switch}, "Flat", asNotSwitch}
+	knobScroll  = knob{Field{ID: "scroll", Title: "Scrolling speed", Kind: Choice, Required: true, Options: scrollSpeeds}, "ScrollSpeed", asIs}
+	knobNatural = knob{Field{ID: "natural", Title: "Invert scroll direction", Help: "The page follows the fingers, as on a phone", Kind: Switch}, "Natural", asSwitch}
+)
+
+// feel is a section of devices with settings, the kinds of device it has, and their
+// settings in order.
+type feel struct {
+	section Section
+	kinds   []string
+	knobs   []knob
+}
+
+var feels = []feel{
+	{Section{ID: "mice", Title: "Mice", None: "No mouse found. Connect one."}, []string{"mouse"}, []knob{
+		knobEnabled, knobLeft, knobMiddle, knobSpeed, knobAccel, knobScroll, knobNatural,
+		{Field{ID: "drag", Title: "Scroll while holding the middle button", Help: "Moving the mouse scrolls", Kind: Switch}, "ScrollMethod", asButtonDrag},
+		{Field{ID: "rotation", Title: "Angle", Help: "Turns what the mouse moves, for one held at an angle", Kind: Number, Unit: "°", Min: 0, Max: 359, Required: true}, "Rotation", asIs},
+	}},
+	{Section{ID: "touchpads", Title: "Touchpads", None: "No touchpad found."}, []string{"touchpad"}, []knob{
+		knobEnabled,
+		{Field{ID: "mouse_off", Title: "Off while a mouse is plugged in", Kind: Switch}, "MouseOff", asSwitch},
+		{Field{ID: "typing_off", Title: "Off while typing", Kind: Switch}, "TypingOff", asSwitch},
+		knobLeft, knobMiddle, knobSpeed, knobAccel, knobScroll,
+		{Field{ID: "scroll_by", Title: "Scroll by", Kind: Choice, Required: true, Options: Titled("fingers", "Moving two fingers anywhere", "edge", "Moving one finger on the edge", "none", "Not at all")}, "ScrollMethod", asIs},
+		knobNatural,
+		{Field{ID: "click", Title: "Right-click by", Kind: Choice, Required: true, Options: Titled("areas", "Pressing the bottom-right corner", "fingers", "Pressing anywhere with two fingers", "none", "The buttons alone")}, "ClickMethod", asIs},
+		{Field{ID: "tap", Title: "Tap to click", Kind: Switch}, "Tap", asSwitch},
+		{Field{ID: "tap_drag", Title: "Drag after tapping", Help: "Tap, then touch again and move", Kind: Switch}, "TapDrag", asSwitch},
+		{Field{ID: "tap_lock", Title: "Lift the finger briefly while dragging", Help: "The drag goes on for a moment", Kind: Switch}, "TapLock", asSwitch},
+		{Field{ID: "two_tap", Title: "Two-finger tap", Kind: Choice, Required: true, Options: Titled("lrm", "Right-click, three fingers middle-click", "lmr", "Middle-click, three fingers right-click")}, "TapButtons", asIs},
+	}},
+	{Section{ID: "touchscreens", Title: "Touchscreens", None: "No touchscreen found."}, []string{"touchscreen"}, []knob{knobEnabled}},
+	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobLeft}},
+}
+
+var connection = Field{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true}
+
+// connected says how a device is plugged in, as people say it.
+func connected(bus string) string {
+	switch bus {
+	case "usb":
+		return "USB"
+	case "bluetooth":
+		return "Bluetooth"
+	case "ps2", "i2c", "host", "rmi":
+		return "Built in"
+	case "virtual":
+		return "Made by a program"
+	}
+	return ""
+}
+
+func (k knob) value(device string) string {
+	switch k.as {
+	case asSwitch:
+		return SwitchValue(yes(device))
+	case asNotSwitch:
+		return SwitchValue(!yes(device))
+	case asButtonDrag:
+		return SwitchValue(device == "button")
+	}
+	return device
+}
+
+func (k knob) device(value string) string {
+	switch k.as {
+	case asSwitch:
+		return map[bool]string{true: "yes", false: "no"}[value == On]
+	case asNotSwitch:
+		return map[bool]string{true: "no", false: "yes"}[value == On]
+	case asButtonDrag:
+		return map[bool]string{true: "button", false: "none"}[value == On]
+	}
+	return value
+}
+
+// record is a device as a section shows it.
+func (k knobs) record(d inputDevice) Record {
+	r := Record{Key: fileName(d.Kind, d.Name), Title: d.Name, Values: Values{"connection": connected(d.Bus)}}
+	if d.Usual != nil {
+		r.Defaults = Values{}
+	}
+	for _, k := range k {
+		now, has := d.Now[k.key]
+		if !has {
+			r.Lacks = append(r.Lacks, k.field.ID)
+			continue
+		}
+		r.Values[k.field.ID] = k.value(now)
+		if usual, ok := d.Usual[k.key]; ok {
+			r.Defaults[k.field.ID] = k.value(usual)
+		}
+	}
+	return r
+}
+
+type knobs []knob
+
+// list is the input devices: as the desktop tells of them where it sets each, and
+// otherwise as the kernel does, without settings.
+func (p peripherals) list(ctx context.Context) []inputDevice {
+	var out []inputDevice
+	if desk := p.desk(); desk != nil {
+		if found, err := desk.inputDevices(ctx); err == nil {
+			out = found
+		}
+	}
+	told := map[string]bool{}
+	for _, d := range out {
+		told[d.Event] = true
+	}
+	for _, d := range devices.Root(p.h.Root).Inputs() {
+		if !told[d.Event] && (d.Kind == "keyboard" || d.Kind == "controller" || len(out) == 0) {
+			out = append(out, inputDevice{Event: d.Event, Name: d.Name, Kind: d.Kind, Vendor: d.Vendor, Product: d.Product, Bus: d.Bus})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b inputDevice) int { return cmp.Compare(a.Name, b.Name) })
+	return out
+}
+
+func (p peripherals) Read(ctx context.Context) ([]Section, error) {
+	all := p.list(ctx)
+	of := func(kinds ...string) []inputDevice {
+		var out []inputDevice
+		seen := map[string]bool{}
+		for _, d := range all {
+			if key := fileName(d.Kind, d.Name); slices.Contains(kinds, d.Kind) && !seen[key] {
+				seen[key] = true // two of the same are set as one
+				out = append(out, d)
+			}
+		}
+		return out
+	}
+	var out []Section
+	plain := func(id, title, none string, kinds ...string) Section {
+		s := Section{ID: id, Title: title, List: true, None: none, Fields: []Field{connection}}
+		for _, d := range of(kinds...) {
+			s.Records = append(s.Records, Record{Key: fileName(d.Kind, d.Name), Title: d.Name, Values: Values{"connection": connected(d.Bus)}})
+		}
+		return s
+	}
+	out = append(out, plain("keyboards", "Keyboards plugged in", "No keyboard found.", "keyboard"))
+	for _, f := range feels {
+		s := f.section
+		s.List, s.Pick, s.Export = true, true, false
+		s.Fields = []Field{connection}
+		for _, k := range f.knobs {
+			s.Fields = append(s.Fields, k.field)
+		}
+		for _, d := range of(f.kinds...) {
+			s.Records = append(s.Records, knobs(f.knobs).record(d))
+		}
+		out = append(out, s)
+	}
+	out = append(out, plain("controllers", "Game controllers", "No game controller found. Connect a wired or wireless controller.", "controller"))
+	return out, nil
+}
+
+func (p peripherals) Apply(ctx context.Context, c Change) (*Request, error) {
+	i := slices.IndexFunc(feels, func(f feel) bool { return f.section.ID == c.Section })
+	desk := p.desk()
+	if i < 0 || c.Action != "" {
+		return nil, wrongRequest(c)
+	}
+	if desk == nil {
+		return nil, Errorf("", "this desktop does not set each device by itself")
+	}
+	f := feels[i]
+	var device *inputDevice
+	for _, d := range p.list(ctx) {
+		if slices.Contains(f.kinds, d.Kind) && fileName(d.Kind, d.Name) == c.Key {
+			device = &d
+			break
+		}
+	}
+	if device == nil {
+		return nil, Errorf("", "%s is not plugged in now", c.Key)
+	}
+	match := map[string]string{"Kind": device.Kind, "Model": device.Name}
+	if sys, ok := devices.Root(p.h.Root).Input(device.Event); ok {
+		match = map[string]string{"Kind": sys.Kind, "Vendor": sys.Vendor, "Product": sys.Product, "Model": sys.Name}
+	}
+	for k, v := range match {
+		if v == "" {
+			delete(match, k)
+		}
+	}
+	file := ownFile(c.Key, match)
+	for _, k := range f.knobs {
+		v := c.Values[k.field.ID]
+		if _, has := device.Now[k.key]; !has {
+			if v != "" {
+				return nil, Errorf(k.field.ID, "%s has no %s", device.Name, lower(k.field.Title))
+			}
+			continue
+		}
+		if v != "" {
+			file.Device[k.key] = k.device(v)
+		}
+	}
+	if err := devices.WriteFile(p.dir, file); err != nil {
+		return nil, err
+	}
+	return nil, desk.devicesChanged(ctx)
+}
+
+func lower(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}

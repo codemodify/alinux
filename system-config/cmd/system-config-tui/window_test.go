@@ -50,7 +50,14 @@ func (m *machine) Read(context.Context) ([]Section, error) {
 		{ID: "repeat", Title: "Key repeat", Kind: Switch},
 		{ID: "delay", Title: "Delay", Kind: Number, Unit: "ms", Min: 100, Max: 2000, Required: true, Beside: true},
 		{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try},
-	}, Records: []Record{{Values: Values{"repeat": On, "delay": "600"}}}}}, nil
+	}, Records: []Record{{Values: Values{"repeat": On, "delay": "600"}}}}, {ID: "mice", Title: "Mice", List: true, Pick: true, Fields: []Field{
+		{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true},
+		{ID: "speed", Title: "Pointer speed", Kind: Number, Min: -100, Max: 100, Required: true},
+		{ID: "rotation", Title: "Angle", Kind: Number, Unit: "°", Min: 0, Max: 359, Required: true},
+	}, Records: []Record{
+		{Key: "a", Title: "Desk mouse", Values: Values{"connection": "USB", "speed": "-20", "rotation": "0"}, Defaults: Values{"speed": "0", "rotation": "0"}},
+		{Key: "b", Title: "Travel mouse", Values: Values{"connection": "Bluetooth", "speed": "10"}, Lacks: []string{"rotation"}},
+	}}}, nil
 }
 func (m *machine) Apply(_ context.Context, c Change) (*Request, error) {
 	m.mu.Lock()
@@ -276,4 +283,12 @@ func TestKeyboardSection(t *testing.T) {
 	_, _, d := start(t, 0)
 	see(t, d, "Key repeat delay (ms)", "600", "Test area", "Type here to test the settings")
 	t.Log("\n" + d.Screen())
+}
+
+func TestDevicesOneAfterAnother(t *testing.T) {
+	_, _, d := start(t, 0)
+	see(t, d, "Desk mouse", "Travel mouse", "Bluetooth", "Angle (°)", "Defaults")
+	if strings.Count(d.Screen(), "Angle") != 1 {
+		t.Fatal("a mouse without an angle shows one:\n" + d.Screen())
+	}
 }

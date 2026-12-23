@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codemodify/alinux/system-config/devices"
 	. "github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -24,29 +23,10 @@ func TestOwnDevices(t *testing.T) {
 	check(t, os.WriteFile(filepath.Join(p.dir, "10-mine.device"), []byte("[Match]\nKind=mouse\n[Device]\nLeftHanded=true\n"), 0o644))
 
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 2 || sections[0].ID != "pointing" || sections[1].ID != "sound" {
+	if err != nil || len(sections) != 1 || sections[0].ID != "sound" { // mice are among the peripherals now
 		t.Fatal(sections, err)
 	}
-	m := sections[0].Records[0]
-	if m.Key != "mouse-logitech-usb-optical-mouse" || m.Values["left"] != "yes" || m.Values["speed"] != "" {
-		t.Fatal(m)
-	}
-
-	if err := apply(t, p, Request{Section: "pointing", Key: m.Key, Values: Values{"speed": "-30", "left": "yes", "natural": "", "tap": ""}}); err != nil {
-		t.Fatal(err)
-	}
-	files, _ := devices.ReadFiles(p.dir)
-	if len(files) != 2 || files[1].Name != m.Key || files[1].Device["Speed"] != "-30" || files[1].Match["Vendor"] != "046d" || files[1].Match["Model"] != "Logitech USB Optical Mouse" {
-		t.Fatal(files)
-	}
-	if len(d.shown) != 1 || d.shown[0].Input == nil {
-		t.Fatal("the window manager was not told to set the mouse up again:", d.shown)
-	}
-	if err := apply(t, p, Request{Section: "pointing", Key: m.Key, Values: Values{"speed": "500"}}); err == nil {
-		t.Fatal("a speed of 500 taken")
-	}
-
-	s := sections[1].Records[0]
+	s := sections[0].Records[0]
 	if s.Key != "speakers-alsa-output-usb-headset" || s.Title != "Headset (speakers)" {
 		t.Fatal(s)
 	}

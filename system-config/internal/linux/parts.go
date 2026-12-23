@@ -55,7 +55,7 @@ func User(h *Host) []settings.Part {
 	if d != nil && hasProgram("localedef") {
 		parts = append(parts, speech{h: h, config: userConfig(), data: userData()})
 	}
-	parts = append(parts, newOwnDevices(h, d))
+	parts = append(parts, newOwnDevices(h, d), newPeripherals(h, d))
 	// Sound comes with a desktop; alinux alone has none.
 	if hasProgram("pw-dump") && hasProgram("wpctl") {
 		parts = append(parts, sound{h})

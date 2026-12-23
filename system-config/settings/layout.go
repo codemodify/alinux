@@ -47,9 +47,12 @@ func except(area string, sections ...string) From { return From{Area: area, Exce
 var Layout = []Group{
 	{ID: "hardware", Title: "This Machine", Pages: []Page{
 		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
-		{ID: "keyboard", Title: "Keyboard", Help: "Its model, Num Lock and key repeat", From: []From{only("input", "keys")}},
-		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
-		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
+		{ID: "keyboard", Title: "Keyboard", Help: "The keyboards plugged in, their model, Num Lock and key repeat", From: []From{only("peripherals", "keyboards"), only("input", "keys")}},
+		{ID: "mouse", Title: "Mouse", Help: "Each mouse: speed, scrolling, left-handed", From: []From{only("peripherals", "mice")}, Was: []string{"input", "peripherals"}},
+		{ID: "touchpad", Title: "Touchpad", Help: "Each touchpad: tapping, scrolling, off while typing", From: []From{only("peripherals", "touchpads")}},
+		{ID: "touchscreen", Title: "Touchscreen", Help: "Each touchscreen", From: []From{only("peripherals", "touchscreens")}},
+		{ID: "tablet", Title: "Drawing tablet", Help: "Each drawing tablet and its pen", From: []From{only("peripherals", "tablets")}},
+		{ID: "controllers", Title: "Game controllers", Help: "Gamepads, joysticks and wheels plugged in", From: []From{only("peripherals", "controllers")}},
 		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, night light, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen"), only("look", "night")}, Was: []string{"screens"}},
 		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}},

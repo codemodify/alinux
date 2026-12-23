@@ -279,7 +279,7 @@ type pointer struct {
 }
 
 func (pointer) About() Area {
-	return Area{ID: "input", Title: "Mouse and keyboard", Help: "Speed, scrolling, touchpad and key repeat"}
+	return Area{ID: "input", Title: "Keyboard and pointer", Help: "Key repeat, the pointer's size, and the languages to type"}
 }
 
 func (p pointer) Read(ctx context.Context) ([]Section, error) {
@@ -287,19 +287,7 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []Section{{ID: "mouse", Title: "Mouse", Export: true, Fields: []Field{
-		{ID: "speed", Title: "Speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true},
-		{ID: "flat", Title: "Same speed for slow and fast moves", Kind: Switch},
-		{ID: "natural", Title: "Scroll as on a phone", Help: "The page follows the fingers", Kind: Switch},
-		{ID: "left", Title: "Left-handed", Kind: Switch},
-	}, Records: single(Values{"speed": fmt.Sprintf("%.0f", i.Speed*100), "flat": SwitchValue(i.Flat), "natural": SwitchValue(i.Natural), "left": SwitchValue(i.LeftHanded)})}}
-	if i.touchpad {
-		out = append(out, Section{ID: "touchpad", Title: "Touchpad", Export: true, Fields: []Field{
-			{ID: "tap", Title: "Tap to click", Kind: Switch},
-			{ID: "natural", Title: "Scroll as on a phone", Help: "The page follows the fingers", Kind: Switch},
-			{ID: "quiet", Title: "Off while typing", Kind: Switch},
-		}, Records: single(Values{"tap": SwitchValue(i.PadTap), "natural": SwitchValue(i.PadNatural), "quiet": SwitchValue(i.PadQuiet)})})
-	}
+	var out []Section
 	out = append(out, p.keys(i))
 	if p.d.draws() {
 		size := "1"
@@ -397,10 +385,6 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 		return undo, p.h.want(ctx, p.d, c.Replace, wanted{Input: &i})
 	}
 	switch c.Section {
-	case "mouse":
-		i.Speed, i.Flat, i.Natural, i.LeftHanded = float64(number("speed"))/100, on("flat"), on("natural"), on("left")
-	case "touchpad":
-		i.PadTap, i.PadNatural, i.PadQuiet = on("tap"), on("natural"), on("quiet")
 	case "keys":
 		i.RepeatDelay, i.RepeatRate, i.NumLock = number("delay"), number("rate"), on("numlock")
 		if p.d.draws() {

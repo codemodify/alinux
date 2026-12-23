@@ -26,10 +26,8 @@ func newOwnDevices(h *Host, d desktop) ownDevices {
 }
 
 func (ownDevices) About() Area {
-	return Area{ID: "devices", Title: "Devices", Help: "Settings for one mouse, headset or drive, kept for when it comes back"}
+	return Area{ID: "devices", Title: "Devices", Help: "Settings for one headset or drive, kept for when it comes back"}
 }
-
-var asForAll = Titled("", "As for all", "yes", "Yes", "no", "No")
 
 // owned is a device of a section: its file's name, what the file matches it by, and
 // how it is named.
@@ -42,22 +40,13 @@ type owned struct {
 
 // The settings of each section, and the device file keys they are kept as.
 var ownFields = map[string][]struct{ field, key string }{
-	"pointing": {{"speed", "Speed"}, {"left", "LeftHanded"}, {"natural", "Natural"}, {"tap", "Tap"}},
-	"sound":    {{"default", "Default"}, {"volume", "Volume"}, {"mute", "Mute"}},
-	"drives":   {{"open", "Open"}},
+	"sound":  {{"default", "Default"}, {"volume", "Volume"}, {"mute", "Mute"}},
+	"drives": {{"open", "Open"}},
 }
 
 func (p ownDevices) list(ctx context.Context, section string) []owned {
 	var out []owned
 	switch section {
-	case "pointing":
-		for _, d := range devices.Root(p.h.Root).Inputs() {
-			if d.Kind == "mouse" || d.Kind == "touchpad" {
-				out = append(out, owned{name: fileName(d.Kind, d.Name), title: d.Name,
-					match:      map[string]string{"Kind": d.Kind, "Vendor": d.Vendor, "Product": d.Product, "Model": d.Name},
-					properties: d.Properties()})
-			}
-		}
 	case "sound":
 		dump, err := p.h.Run(ctx, "", "pw-dump", "--no-colors")
 		if err != nil {
@@ -115,12 +104,6 @@ func (p ownDevices) Read(ctx context.Context) ([]Section, error) {
 	files, _ := devices.ReadFiles(p.dir) // one that cannot be read does nothing anywhere
 	sections := []Section{}
 	for _, s := range []Section{
-		{ID: "pointing", Title: "Mice and touchpads", List: true, Fields: []Field{
-			{ID: "speed", Title: "Speed", Help: "From -100, slow, to 100, fast; empty for the speed of every mouse", Kind: Text},
-			{ID: "left", Title: "Left-handed", Kind: Choice, Options: asForAll},
-			{ID: "natural", Title: "Scroll as on a phone", Kind: Choice, Options: asForAll},
-			{ID: "tap", Title: "Tap to click", Help: "Touchpads", Kind: Choice, Options: asForAll},
-		}},
 		{ID: "sound", Title: "Speakers and microphones", List: true, Fields: []Field{
 			{ID: "default", Title: "Use it when it comes", Kind: Choice, Options: Titled("", "No", "yes", "Yes")},
 			{ID: "volume", Title: "Volume when it comes", Help: "Percent, up to 150; empty to leave it", Kind: Text},
@@ -130,9 +113,6 @@ func (p ownDevices) Read(ctx context.Context) ([]Section, error) {
 			{ID: "open", Title: "Open when plugged in", Kind: Choice, Options: Titled("", "No", "yes", "Yes")},
 		}},
 	} {
-		if s.ID == "pointing" && p.d == nil {
-			continue
-		}
 		for _, o := range p.list(ctx, s.ID) {
 			said := devices.Settings(files, o.properties)
 			v := Values{}
@@ -183,9 +163,6 @@ func (p ownDevices) Apply(ctx context.Context, c Change) (*Request, error) {
 		}
 		return nil
 	}
-	if err := number("speed", -100, 100); err != nil {
-		return nil, err
-	}
 	if err := number("volume", 0, 150); err != nil {
 		return nil, err
 	}
@@ -200,10 +177,6 @@ func (p ownDevices) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	// The device takes it now, not only when it comes again.
 	switch c.Section {
-	case "pointing":
-		if i, err := p.d.input(ctx); err == nil {
-			_ = p.h.want(ctx, p.d, c.Replace, wanted{Input: &i})
-		}
 	case "sound":
 		files, _ := devices.ReadFiles(p.dir)
 		soundSet(ctx, p.h, device.node, device.properties, devices.Settings(files, device.properties))

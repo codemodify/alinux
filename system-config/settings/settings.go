@@ -140,14 +140,27 @@ type Record struct {
 	Title   string   `json:"title,omitempty"`
 	Values  Values   `json:"values"`
 	Actions []Action `json:"actions,omitempty"`
+	// Lacks are the section's fields this record does not have, as a mouse without a
+	// wheel has no scrolling: they are not shown for it, nor taken.
+	Lacks []string `json:"lacks,omitempty"`
+	// Defaults are the values it goes back to, where it has its own: a device's.
+	Defaults Values `json:"defaults,omitempty"`
 }
+
+// Has tells whether the record has a field.
+func (r Record) Has(field string) bool { return !slices.Contains(r.Lacks, field) }
 
 // Section holds one record, or a list of records with the same fields.
 type Section struct {
-	ID      string   `json:"id"`
-	Title   string   `json:"title"`
-	Help    string   `json:"help,omitempty"`
-	List    bool     `json:"list,omitempty"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Help  string `json:"help,omitempty"`
+	List  bool   `json:"list,omitempty"`
+	// Pick makes a list one of devices, shown one at a time: chosen at the top, then
+	// all its fields, ready to be changed. A list it is too.
+	Pick bool `json:"pick,omitempty"`
+	// None is what to say when a list has no records: "No touchpad found".
+	None    string   `json:"none,omitempty"`
 	Fields  []Field  `json:"fields"`
 	Actions []Action `json:"actions,omitempty"`
 	Records []Record `json:"records"`

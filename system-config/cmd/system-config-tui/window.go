@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,7 +37,8 @@ type window struct {
 	// held are the values set and not applied yet, by section ("area/section"):
 	// they outlast the page being drawn again, and going to another page.
 	held  map[string]settings.Values
-	forms map[string]*form.Form // the sections shown, by section
+	forms map[string]*form.Form // the records shown, by "area/section/record"
+	bar   *ui.Flex              // Reset and Apply, under the page
 }
 
 // row is a line of the list: a page, or a group's heading (area is -1).
@@ -94,7 +96,16 @@ func newWindow() *window {
 	hints := widgets.NewKeyHints()
 	hints.SetCommands("window.history", "window.refresh", "window.quit")
 	hints.SetWidth(ui.Fill(1))
-	w.root = ui.Column(body, ui.Row(hints, w.status))
+	apply := widgets.NewButton("Apply", w.applyHeld)
+	apply.SetName("page/apply")
+	apply.SetPrimary(true)
+	reset := widgets.NewButton("Reset", w.reset)
+	reset.SetName("page/reset")
+	w.bar = ui.Row(reset, apply)
+	w.bar.SetGap(2)
+	w.bar.SetJustify(ui.JustifyEnd)
+	w.bar.SetHidden(true)
+	w.root = ui.Column(body, w.bar, ui.Row(hints, w.status))
 	return w
 }
 
@@ -225,6 +236,7 @@ func (w *window) message(text string, a settings.Area) {
 	w.scroll.SetBorder(true, a.Title)
 	w.page.Clear()
 	clear(w.forms)
+	w.bar.SetHidden(true)
 	l := widgets.NewLabel(text)
 	l.SetWrap(true)
 	w.page.Add(l)
@@ -265,17 +277,7 @@ func (w *window) draw(a settings.Area, again bool) {
 	for _, s := range a.Sections {
 		w.page.Add(w.section(a, s, rows[s.ID]))
 	}
-	if len(w.forms) > 0 {
-		apply := widgets.NewButton("Apply", w.applyHeld)
-		apply.SetName("page/apply")
-		apply.SetPrimary(true)
-		reset := widgets.NewButton("Reset", w.reset)
-		reset.SetName("page/reset")
-		line := ui.Row(reset, apply)
-		line.SetGap(2)
-		line.SetJustify(ui.JustifyEnd)
-		w.page.Add(line)
-	}
+	w.bar.SetHidden(len(w.forms) == 0)
 	w.marks()
 	if inForm != "" {
 		if f := w.forms[inForm]; f != nil && f.Item(field) != nil {
@@ -312,18 +314,10 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 		b.SetName("action/" + s.ID + "/" + name)
 		buttons = append(buttons, b)
 	}
-	if s.List {
-		if len(s.Records) == 0 {
-			none := widgets.NewLabel("None")
-			none.SetTone(widgets.ToneMuted)
-			column.Add(none)
-		} else {
-			column.Add(w.table(a, s, row))
-		}
-	} else if len(s.Records) > 0 {
-		r := s.Records[0]
+	// record shows a record's values, ready to be changed.
+	record := func(r settings.Record) {
 		for _, f := range s.Fields {
-			if !f.ReadOnly || f.Kind == settings.Secret || r.Values[f.ID] == "" {
+			if !f.ReadOnly || f.Kind == settings.Secret || r.Values[f.ID] == "" || !r.Has(f.ID) {
 				continue
 			}
 			name := widgets.NewLabel(f.Title)
@@ -335,6 +329,32 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 		if s.Settable() {
 			column.Add(w.fields(a, s, r))
 		}
+	}
+	switch {
+	case s.Pick && len(s.Records) > 0:
+		// Each device, one after another: a terminal has room to scroll, not to choose.
+		for _, r := range s.Records {
+			name := widgets.NewLabel(r.Title)
+			name.SetMargin(ui.Edges{Top: 1})
+			column.Add(name)
+			record(r)
+			if len(r.Defaults) > 0 {
+				b := widgets.NewButton("Defaults", func() { w.defaults(a, s, r) })
+				b.SetName("action/" + s.ID + "/" + r.Key + "/defaults")
+				column.Add(ui.Row(b))
+			}
+		}
+	case s.List:
+		if len(s.Records) == 0 {
+			none := widgets.NewLabel(cmp.Or(s.None, "None"))
+			none.SetTone(widgets.ToneMuted)
+			column.Add(none)
+		} else {
+			column.Add(w.table(a, s, row))
+		}
+	case len(s.Records) > 0:
+		r := s.Records[0]
+		record(r)
 		for _, action := range r.Actions {
 			button(action.ID, action.Title, func() { w.do(a, s, r, action) })
 		}
@@ -355,10 +375,16 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 // fields shows a section's values, each ready to be changed. A change waits for
 // Apply, or Ctrl+S.
 func (w *window) fields(a settings.Area, s settings.Section, r settings.Record) ui.Widget {
-	key := a.ID + "/" + s.ID
+	key := a.ID + "/" + s.ID + "/" + r.Key
 	values := maps.Clone(r.Values)
 	maps.Copy(values, w.held[key])
-	f := form.New(s.Fields, values)
+	var has []settings.Field
+	for _, f := range s.Fields {
+		if r.Has(f.ID) {
+			has = append(has, f)
+		}
+	}
+	f := form.New(has, values)
 	f.SetButtons("", "")
 	f.SetScrolls(false)
 	f.SetLabelWidth(34)
@@ -413,10 +439,29 @@ func (w *window) marks() {
 
 // reset forgets what was set on the page and shows the values as they are.
 func (w *window) reset() {
-	for _, s := range w.shown.Sections {
-		delete(w.held, w.shown.ID+"/"+s.ID)
+	for key := range w.held {
+		if strings.HasPrefix(key, w.shown.ID+"/") {
+			delete(w.held, key)
+		}
 	}
 	w.draw(w.shown, true)
+}
+
+// defaults puts a device's own values in its fields, to be applied.
+func (w *window) defaults(a settings.Area, s settings.Section, r settings.Record) {
+	key := a.ID + "/" + s.ID + "/" + r.Key
+	held := settings.Values{}
+	for id, v := range r.Defaults {
+		if r.Has(id) && r.Values[id] != v {
+			held[id] = v
+		}
+	}
+	delete(w.held, key)
+	if len(held) > 0 {
+		w.held[key] = held
+	}
+	w.draw(w.shown, true)
+	w.marks()
 }
 
 // applyHeld applies what was set on the page, a section at a time. A mistake
@@ -430,12 +475,14 @@ func (w *window) applyHeld() {
 	}
 	var parts []part
 	for _, s := range w.shown.Sections {
-		key := w.shown.ID + "/" + s.ID
-		if f := w.forms[key]; f != nil && len(w.held[key]) > 0 {
-			if !f.Validate() {
-				return
+		for _, r := range s.Records {
+			key := w.shown.ID + "/" + s.ID + "/" + r.Key
+			if f := w.forms[key]; f != nil && len(w.held[key]) > 0 {
+				if !f.Validate() {
+					return
+				}
+				parts = append(parts, part{key, s, r, w.held[key]})
 			}
-			parts = append(parts, part{key, s, s.Records[0], w.held[key]})
 		}
 	}
 	area := w.shown.ID

@@ -1,0 +1,74 @@
+package linux
+
+import (
+	"context"
+	"testing"
+
+	"github.com/codemodify/alinux/system-config/devices"
+	. "github.com/codemodify/alinux/system-config/settings"
+)
+
+// fakeDevices is a desktop that sets each device: it says what the device files say.
+type fakeDevices struct {
+	all     []inputDevice
+	changed int
+}
+
+func (f *fakeDevices) inputDevices(context.Context) ([]inputDevice, error) { return f.all, nil }
+func (f *fakeDevices) devicesChanged(context.Context) error               { f.changed++; return nil }
+
+func TestPeripherals(t *testing.T) {
+	keyboard := "sys/class/input/event4/device/"
+	pad := "sys/class/input/event5/device/"
+	h, _ := host(t, map[string]string{
+		keyboard + "name": "AT Translated Set 2 keyboard", keyboard + "id/bustype": "0011", keyboard + "capabilities/key": "fffffffffffffffe",
+		keyboard + "capabilities/rel": "0", keyboard + "capabilities/abs": "0", keyboard + "properties": "0",
+		pad + "name": "SYNA Touchpad", pad + "id/bustype": "0018", pad + "id/vendor": "06cb", pad + "id/product": "cd8c",
+		pad + "capabilities/key": "6420 10000 0 0 0 0", pad + "capabilities/rel": "0", pad + "capabilities/abs": "3", pad + "properties": "5",
+	}, nil)
+	usual := map[string]string{"Enabled": "yes", "Speed": "0", "Flat": "no", "Natural": "yes", "Tap": "yes", "TapDrag": "yes", "TapLock": "no",
+		"TapButtons": "lrm", "TypingOff": "yes", "ScrollMethod": "fingers", "ClickMethod": "areas", "ScrollSpeed": "1", "LeftHanded": "no", "MiddleClick": "no"}
+	now := map[string]string{}
+	for k, v := range usual {
+		now[k] = v
+	}
+	now["Speed"] = "-20"
+	f := &fakeDevices{all: []inputDevice{
+		{Event: "event5", Name: "SYNA Touchpad", Kind: "touchpad", Bus: "i2c", Now: now, Usual: usual},
+		{Event: "event9", Name: "USB Mouse", Kind: "mouse", Bus: "usb", Now: map[string]string{"Enabled": "yes", "Speed": "0"}, Usual: map[string]string{"Enabled": "yes", "Speed": "0"}},
+	}}
+	p := peripherals{h: h, desk: func() devicesDesktop { return f }, dir: t.TempDir()}
+	sections, err := p.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]Section{}
+	for _, s := range sections {
+		ids[s.ID] = s
+	}
+	if k := ids["keyboards"]; len(k.Records) != 1 || k.Records[0].Values["connection"] != "Built in" {
+		t.Fatal("keyboards", k.Records)
+	}
+	m := ids["mice"]
+	if !m.Pick || len(m.Records) != 1 || m.Records[0].Has("rotation") || !m.Records[0].Has("speed") || m.Records[0].Values["connection"] != "USB" {
+		t.Fatal("mice", m.Records)
+	}
+	tp := ids["touchpads"].Records[0]
+	if tp.Values["speed"] != "-20" || tp.Defaults["speed"] != "0" || tp.Values["accel"] != On || tp.Values["scroll_by"] != "fingers" || tp.Has("mouse_off") {
+		t.Fatal("touchpad", tp)
+	}
+	if s := ids["controllers"]; len(s.Records) != 0 || s.None == "" {
+		t.Fatal("controllers", s)
+	}
+	if err := apply(t, p, Request{Section: "touchpads", Key: tp.Key, Values: Values{"accel": Off, "two_tap": "lmr"}}); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := devices.ReadFiles(p.dir)
+	if len(files) != 1 || files[0].Device["Flat"] != "yes" || files[0].Device["TapButtons"] != "lmr" || files[0].Device["Speed"] != "-20" ||
+		files[0].Match["Kind"] != "touchpad" || files[0].Match["Vendor"] != "06cb" || f.changed != 1 {
+		t.Fatal(files, f.changed)
+	}
+	if err := apply(t, p, Request{Section: "mice", Key: m.Records[0].Key, Values: Values{"rotation": "90"}}); err == nil {
+		t.Fatal("a mouse without rotation was turned")
+	}
+}

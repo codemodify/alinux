@@ -17,7 +17,7 @@ type InputDevice struct {
 	Vendor  string // four lowercase hexadecimal digits
 	Product string
 	Bus     string // "usb", "bluetooth", "ps2", "i2c", ...
-	Kind    string // "keyboard", "mouse", "touchpad", "touchscreen", "tablet", "keys"; "" for a switch or a speaker
+	Kind    string // "keyboard", "mouse", "touchpad", "touchscreen", "tablet", "controller", "keys"; "" for a switch or a speaker
 }
 
 // Properties are what device files match an input device by.
@@ -80,6 +80,8 @@ const (
 	propDirect                = 1
 	keyEsc, keyS              = 1, 31
 	btnMisc                   = 0x100
+	btnJoystick, btnGamepad   = 0x120, 0x130
+	btnDigi                   = 0x140
 )
 
 // inputKind says what a device is from what it has, as udev's input_id does.
@@ -95,6 +97,10 @@ func inputKind(key, rel, abs, props *big.Int) string {
 		return "touchpad"
 	case has(key, btnMouse) && (has(rel, relX) && has(rel, relY) || pointsAbsolutely):
 		return "mouse"
+	case has(abs, absX) && has(abs, absY) && has(key, btnGamepad):
+		return "controller" // a game controller
+	case has(abs, absX) && has(abs, absY) && slices.ContainsFunc([]int{btnJoystick, btnJoystick + 1, btnJoystick + 2}, func(b int) bool { return has(key, b) }):
+		return "controller" // a joystick, a wheel
 	}
 	keyboard := true
 	for k := keyEsc; k <= keyS; k++ {

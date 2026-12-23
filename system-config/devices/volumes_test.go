@@ -115,12 +115,14 @@ func TestInputs(t *testing.T) {
 	device("event6", "Power Button", "0019", "0000", "0001", "10000000000000 0", "0", "0", "0")
 	// A lid switch: no keys.
 	device("event7", "Lid Switch", "0019", "0000", "0005", "0", "0", "0", "0")
+	// A game controller: BTN_SOUTH to BTN_THUMBR; two sticks, the triggers and the pad.
+	device("event8", "Xbox Wireless Controller", "0005", "045e", "0b13", "7fff000000000000 0 0 0 0", "0", "3003f", "0")
 	got := Root(root).Inputs()
 	kinds := []string{}
 	for _, d := range got {
 		kinds = append(kinds, d.Kind)
 	}
-	if want := []string{"mouse", "keyboard", "touchpad", "keys", ""}; !slices.Equal(kinds, want) {
+	if want := []string{"mouse", "keyboard", "touchpad", "keys", "", "controller"}; !slices.Equal(kinds, want) {
 		t.Fatal(kinds)
 	}
 	if p := got[0].Properties(); p["Model"] != "Logitech USB Optical Mouse" || p["Bus"] != "usb" || p["Vendor"] != "046d" || p["Event"] != "event3" {

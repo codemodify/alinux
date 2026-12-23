@@ -125,25 +125,19 @@ func TestScales(t *testing.T) {
 	}
 }
 
-func TestMouse(t *testing.T) {
+func TestPointerSections(t *testing.T) {
 	d, s := desk(t)
 	p := pointer{s.h, d}
-	d.in = input{RepeatRate: 25, RepeatDelay: 600}
-	if sections, _ := p.Read(ctx); len(sections) != 3 || sections[2].ID != "cursor" {
-		t.Fatal("a touchpad without one", sections)
-	}
-	d.in.touchpad = true
-	if err := apply(t, p, Request{Section: "mouse", Values: Values{"speed": "-40", "natural": On}}); err != nil {
-		t.Fatal(err)
-	}
-	if d.in.Speed != -0.4 || !d.in.Natural || d.in.RepeatRate != 25 || d.shown[0].Screens != nil {
-		t.Fatal(d.in, d.shown)
+	d.in = input{RepeatRate: 25, RepeatDelay: 600, touchpad: true}
+	// Mice and touchpads are set each by itself now, among the peripherals.
+	if sections, _ := p.Read(ctx); len(sections) != 2 || sections[0].ID != "keys" || sections[1].ID != "cursor" {
+		t.Fatal(sections)
 	}
 	d.fail = os.ErrInvalid
-	if err := apply(t, p, Request{Section: "touchpad", Values: Values{"tap": On}}); err == nil {
+	if err := apply(t, p, Request{Section: "keys", Values: Values{"delay": "300"}}); err == nil {
 		t.Fatal("no error")
 	}
-	if d.saved.Input.PadTap || d.saved.Input.Speed != -0.4 {
+	if d.saved.Input != nil && d.saved.Input.RepeatDelay == 300 {
 		t.Fatal("what was refused is kept", d.saved.Input)
 	}
 }

@@ -44,7 +44,7 @@ func TestPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user, err := engine.New(t.TempDir(), part("input", "mouse", "keys", "touchpad", "languages"), part("screens", "screens", "lock"))
+	user, err := engine.New(t.TempDir(), part("input", "keys", "languages"), part("peripherals", "keyboards", "mice", "touchpads"), part("screens", "screens", "lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestPages(t *testing.T) {
 	for _, a := range areas {
 		ids = append(ids, a.Group+":"+a.ID)
 	}
-	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
+	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:touchscreen", "hardware:tablet", "hardware:controllers", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("pages %v, want %v", ids, want)
 	}
@@ -71,7 +71,7 @@ func TestPages(t *testing.T) {
 		}
 		return strings.Join(s, " ")
 	}
-	for id, want := range map[string]string{"monitors": "screens screen", "screens": "screens lock", "input": "mouse keys touchpad languages", "power": "power", "language": "languages language", "extra": "x"} {
+	for id, want := range map[string]string{"monitors": "screens screen", "screens": "screens lock", "input": "keys languages", "peripherals": "keyboards mice touchpads", "keyboard": "keyboards keys", "power": "power", "language": "languages language", "extra": "x"} {
 		a, err := p.Read(ctx, id)
 		if err != nil {
 			t.Fatal(id, err)
