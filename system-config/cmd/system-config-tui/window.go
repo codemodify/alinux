@@ -486,7 +486,7 @@ func (w *window) defaults(a settings.Area, s settings.Section, r settings.Record
 // typed tells whether some of the values are typed, and so may be half done.
 func typed(fields []settings.Field, values settings.Values) bool {
 	for id := range values {
-		if f, ok := settings.FindField(fields, id); ok && f.Kind != settings.Switch && f.Kind != settings.Choice {
+		if f, ok := settings.FindField(fields, id); ok && f.Kind != settings.Switch && f.Kind != settings.Choice && !f.Slide {
 			return true
 		}
 	}

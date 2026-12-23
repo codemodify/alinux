@@ -4,6 +4,8 @@ package form
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -38,7 +40,7 @@ func New(fields []settings.Field, values settings.Values) *Form {
 		} else {
 			lead = field.Title
 		}
-		if field.Unit != "" {
+		if field.Unit != "" && !field.Slide { // a slider reads its unit
 			label += " (" + field.Unit + ")"
 		}
 		if field.Kind == settings.Try {
@@ -87,6 +89,21 @@ func (form *Form) newField(f settings.Field) widgets.Field {
 	case settings.Secret:
 		return widgets.NewPasswordField("Ctrl+R shows it")
 	case settings.Number:
+		if f.Slide && f.Required && f.Max > f.Min {
+			// A level: a slider that reads its value with its unit.
+			s := widgets.NewSlider(float64(f.Min), float64(f.Max), float64(f.Min), nil)
+			s.SetStep(1)
+			s.SetPage(float64(max((f.Max-f.Min)/10, 1)))
+			s.SetFormat(func(v float64) string { return strconv.Itoa(int(math.Round(v))) + f.Unit })
+			return widgets.FieldOf(s, func() any { return int64(math.Round(s.Value())) }, func(value any) error {
+				n, ok := value.(int64)
+				if !ok && value != nil {
+					return fmt.Errorf("%v is not a whole number", value)
+				}
+				s.SetValue(float64(n))
+				return nil
+			})
+		}
 		least, most := f.Min, f.Max
 		if most == 0 {
 			most = 1 << 40

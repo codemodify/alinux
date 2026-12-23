@@ -59,10 +59,11 @@ func (m *machine) Read(context.Context) ([]Section, error) {
 		{Key: "b", Title: "Travel mouse", Values: Values{"connection": "Bluetooth", "speed": "10"}, Lacks: []string{"rotation"}},
 	}}, {ID: "playing", Title: "Apps playing", List: true, Each: true, Instant: true, Fields: []Field{
 		{ID: "mute", Title: "Muted", Kind: Switch},
+		{ID: "volume", Title: "Volume", Kind: Number, Unit: "%", Max: 150, Required: true, Slide: true},
 		{ID: "out", Title: "Plays on", Kind: Choice, Required: true},
 	}, Records: []Record{
-		{Key: "1", Title: "Music player", Values: Values{"mute": Off, "out": "hdmi"}, Options: map[string][]Option{"out": Titled("hdmi", "The screen's speakers", "jack", "Headphones")}},
-		{Key: "2", Title: "Film player", Values: Values{"mute": Off, "out": "usb"}, Options: map[string][]Option{"out": Titled("usb", "USB headset")},
+		{Key: "1", Title: "Music player", Values: Values{"mute": Off, "volume": "80", "out": "hdmi"}, Options: map[string][]Option{"out": Titled("hdmi", "The screen's speakers", "jack", "Headphones")}},
+		{Key: "2", Title: "Film player", Values: Values{"mute": Off, "volume": "45", "out": "usb"}, Options: map[string][]Option{"out": Titled("usb", "USB headset")},
 			Actions: []Action{{ID: "test", Title: "Play a test sound"}}},
 	}}}, nil
 }
@@ -302,7 +303,10 @@ func TestDevicesOneAfterAnother(t *testing.T) {
 
 func TestAppsOneAfterAnother(t *testing.T) {
 	_, _, d := start(t, 0, 80)
-	see(t, d, "Music player", "The screen's speakers", "Film player", "USB headset", "Play a test sound")
+	see(t, d, "Music player", "The screen's speakers", "Film player", "USB headset", "Play a test sound", "80%", "45%")
+	if strings.Contains(d.Screen(), "Volume (%)") {
+		t.Fatal("a slider's unit is said twice:\n" + d.Screen())
+	}
 	if typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"mute": On}) ||
 		!typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"volume": "4"}) {
 		t.Fatal("a switch waits, or a number half typed is taken")
