@@ -33,11 +33,18 @@ func adapter(all objects) dbus.ObjectPath {
 	return first
 }
 
+// noRadio is the page of a machine with no Bluetooth radio: it says so, rather than
+// leaving the person to wonder where Bluetooth went.
+func noRadio() []Section {
+	return []Section{{ID: "radio", Title: "Bluetooth", List: true,
+		None: "This machine has no Bluetooth radio. Plug one in to use Bluetooth."}}
+}
+
 func (p bluetooth) Read(ctx context.Context) ([]Section, error) {
 	// The service runs only on a machine with an adapter; asking for it without
 	// one would wait for its start to time out.
 	if !p.h.exists("sys/class/bluetooth") {
-		return nil, nil
+		return noRadio(), nil
 	}
 	all, err := p.h.objects(ctx, bluez)
 	if err != nil {
@@ -45,7 +52,7 @@ func (p bluetooth) Read(ctx context.Context) ([]Section, error) {
 	}
 	controller := adapter(all)
 	if controller == "" {
-		return nil, nil
+		return noRadio(), nil
 	}
 	a := all[controller][bluez+".Adapter1"]
 	on := value[bool](a, "Powered")

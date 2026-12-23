@@ -82,13 +82,13 @@ type feel struct {
 }
 
 var feels = []feel{
-	{Section{ID: "keyboards", Title: "Keyboards", None: "No keyboard found."}, []string{"keyboard"}, []knob{knobLayout}},
-	{Section{ID: "mice", Title: "Mice", None: "No mouse found. Connect one."}, []string{"mouse"}, []knob{
+	{Section{ID: "keyboards", Title: "Keyboards", None: "This machine has no keyboard. Connect one."}, []string{"keyboard"}, []knob{knobLayout}},
+	{Section{ID: "mice", Title: "Mice", None: "This machine has no mouse. Connect one."}, []string{"mouse"}, []knob{
 		knobEnabled, knobLeft, knobMiddle, knobSpeed, knobAccel, knobScroll, knobNatural,
 		{Field{ID: "drag", Title: "Scroll while holding the middle button", Help: "Moving the mouse scrolls", Kind: Switch}, "ScrollMethod", asButtonDrag},
 		{Field{ID: "rotation", Title: "Angle", Help: "Turns what the mouse moves, for one held at an angle", Kind: Number, Unit: "°", Min: 0, Max: 359, Required: true}, "Rotation", asIs},
 	}},
-	{Section{ID: "touchpads", Title: "Touchpads", None: "No touchpad found."}, []string{"touchpad"}, []knob{
+	{Section{ID: "touchpads", Title: "Touchpads", None: "This machine has no touchpad."}, []string{"touchpad"}, []knob{
 		knobEnabled,
 		{Field{ID: "mouse_off", Title: "Off while a mouse is plugged in", Kind: Switch}, "MouseOff", asSwitch},
 		{Field{ID: "typing_off", Title: "Off while typing", Kind: Switch}, "TypingOff", asSwitch},
@@ -101,8 +101,8 @@ var feels = []feel{
 		{Field{ID: "tap_lock", Title: "Lift the finger briefly while dragging", Help: "The drag goes on for a moment", Kind: Switch}, "TapLock", asSwitch},
 		{Field{ID: "two_tap", Title: "Two-finger tap", Kind: Choice, Required: true, Options: Titled("lrm", "Right-click, three fingers middle-click", "lmr", "Middle-click, three fingers right-click")}, "TapButtons", asIs},
 	}},
-	{Section{ID: "touchscreens", Title: "Touchscreens", None: "No touchscreen found."}, []string{"touchscreen"}, []knob{knobEnabled, knobScreen}},
-	{Section{ID: "tablets", Title: "Drawing tablets", None: "No drawing tablet found."}, []string{"tablet"}, []knob{knobEnabled, knobScreen, knobLeft,
+	{Section{ID: "touchscreens", Title: "Touchscreens", None: "This machine has no touchscreen."}, []string{"touchscreen"}, []knob{knobEnabled, knobScreen}},
+	{Section{ID: "tablets", Title: "Drawing tablets", None: "This machine has no drawing tablet. Connect one to set it up here."}, []string{"tablet"}, []knob{knobEnabled, knobScreen, knobLeft,
 		{Field{ID: "pressure", Title: "Pen pressure", Kind: Choice, Required: true, Options: Titled(
 			"soft", "Soft: a light touch draws a full line", "usual", "Usual", "firm", "Firm: press harder for a full line")}, "PenPressure", asIs},
 		{Field{ID: "button", Title: "Lower pen button", Kind: Choice, Required: true, Options: penButtons}, "PenButton", asIs},
@@ -291,7 +291,7 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 		}
 		out = append(out, s)
 	}
-	out = append(out, plain("controllers", "Game controllers", "No game controller found. Connect a wired or wireless controller.", "controller"))
+	out = append(out, plain("controllers", "Game controllers", "No game controller is connected to this machine. Connect a wired or wireless one.", "controller"))
 	return out, nil
 }
 
