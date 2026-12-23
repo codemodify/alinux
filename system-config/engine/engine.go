@@ -163,7 +163,7 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 		if len(given) == 0 {
 			return nil, nil, nil
 		}
-		if err = settings.Check(section.Fields, given, false); err != nil {
+		if err = settings.Check(current.Fields(section.Fields), given, false); err != nil {
 			return nil, nil, err
 		}
 		for id := range given {

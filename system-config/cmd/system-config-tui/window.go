@@ -96,7 +96,7 @@ func newWindow() *window {
 	hints := widgets.NewKeyHints()
 	hints.SetCommands("window.history", "window.refresh", "window.quit")
 	hints.SetWidth(ui.Fill(1))
-	apply := widgets.NewButton("Apply", w.applyHeld)
+	apply := widgets.NewButton("Apply", func() { w.applyHeld("") })
 	apply.SetName("page/apply")
 	apply.SetPrimary(true)
 	reset := widgets.NewButton("Reset", w.reset)
@@ -316,7 +316,7 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 	}
 	// record shows a record's values, ready to be changed.
 	record := func(r settings.Record) {
-		for _, f := range s.Fields {
+		for _, f := range r.Fields(s.Fields) {
 			if !f.ReadOnly || f.Kind == settings.Secret || r.Values[f.ID] == "" || !r.Has(f.ID) {
 				continue
 			}
@@ -331,17 +331,28 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 		}
 	}
 	switch {
-	case s.Pick && len(s.Records) > 0:
+	case (s.Pick || s.Each) && len(s.Records) > 0:
 		// Each device, one after another: a terminal has room to scroll, not to choose.
 		for _, r := range s.Records {
 			name := widgets.NewLabel(r.Title)
 			name.SetMargin(ui.Edges{Top: 1})
 			column.Add(name)
 			record(r)
+			var own []ui.Widget
 			if len(r.Defaults) > 0 {
 				b := widgets.NewButton("Defaults", func() { w.defaults(a, s, r) })
 				b.SetName("action/" + s.ID + "/" + r.Key + "/defaults")
-				column.Add(ui.Row(b))
+				own = append(own, b)
+			}
+			for _, action := range r.Actions {
+				b := widgets.NewButton(action.Title, func() { w.do(a, s, r, action) })
+				b.SetName("action/" + s.ID + "/" + r.Key + "/" + action.ID)
+				own = append(own, b)
+			}
+			if len(own) > 0 {
+				line := ui.Row(own...)
+				line.SetGap(1)
+				column.Add(line)
 			}
 		}
 	case s.List:
@@ -379,7 +390,7 @@ func (w *window) fields(a settings.Area, s settings.Section, r settings.Record) 
 	values := maps.Clone(r.Values)
 	maps.Copy(values, w.held[key])
 	var has []settings.Field
-	for _, f := range s.Fields {
+	for _, f := range r.Fields(s.Fields) {
 		if r.Has(f.ID) {
 			has = append(has, f)
 		}
@@ -390,7 +401,7 @@ func (w *window) fields(a settings.Area, s settings.Section, r settings.Record) 
 	f.SetLabelWidth(34)
 	f.SetGap(0)
 	f.OnCancel(w.list.Focus)
-	f.OnSubmit(func(map[string]any) { w.applyHeld() })
+	f.OnSubmit(func(map[string]any) { w.applyHeld("") })
 	f.OnEdit = func() {
 		held := settings.Values{}
 		for id, value := range f.Settings() {
@@ -402,6 +413,10 @@ func (w *window) fields(a settings.Area, s settings.Section, r settings.Record) 
 			delete(w.held, key)
 		} else {
 			w.held[key] = held
+		}
+		if s.Instant && len(held) > 0 && !typed(r.Fields(s.Fields), held) {
+			w.applyHeld(key) // as a volume is: at once; what is typed waits for Enter
+			return
 		}
 		w.marks()
 	}
@@ -460,13 +475,27 @@ func (w *window) defaults(a settings.Area, s settings.Section, r settings.Record
 	if len(held) > 0 {
 		w.held[key] = held
 	}
+	if s.Instant {
+		w.applyHeld(key)
+		return
+	}
 	w.draw(w.shown, true)
 	w.marks()
 }
 
-// applyHeld applies what was set on the page, a section at a time. A mistake
-// stops it, and shows under its field.
-func (w *window) applyHeld() {
+// typed tells whether some of the values are typed, and so may be half done.
+func typed(fields []settings.Field, values settings.Values) bool {
+	for id := range values {
+		if f, ok := settings.FindField(fields, id); ok && f.Kind != settings.Switch && f.Kind != settings.Choice {
+			return true
+		}
+	}
+	return false
+}
+
+// applyHeld applies what was set on the page, a section at a time, or with only that
+// record alone. A mistake stops it, and shows under its field.
+func (w *window) applyHeld(only string) {
 	type part struct {
 		key    string
 		s      settings.Section
@@ -477,7 +506,7 @@ func (w *window) applyHeld() {
 	for _, s := range w.shown.Sections {
 		for _, r := range s.Records {
 			key := w.shown.ID + "/" + s.ID + "/" + r.Key
-			if f := w.forms[key]; f != nil && len(w.held[key]) > 0 {
+			if f := w.forms[key]; f != nil && len(w.held[key]) > 0 && (only == "" || key == only) {
 				if !f.Validate() {
 					return
 				}
@@ -556,7 +585,7 @@ func (w *window) change(a settings.Area, s settings.Section, r settings.Record) 
 	if s.List {
 		title = r.Title
 	}
-	w.ask(title, "Apply", s.Fields, r.Values, settings.Request{Area: a.ID, Section: s.ID, Key: r.Key}, false)
+	w.ask(title, "Apply", r.Fields(s.Fields), r.Values, settings.Request{Area: a.ID, Section: s.ID, Key: r.Key}, false)
 }
 
 func (w *window) do(a settings.Area, s settings.Section, r settings.Record, action settings.Action) {

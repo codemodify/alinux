@@ -57,6 +57,13 @@ func (m *machine) Read(context.Context) ([]Section, error) {
 	}, Records: []Record{
 		{Key: "a", Title: "Desk mouse", Values: Values{"connection": "USB", "speed": "-20", "rotation": "0"}, Defaults: Values{"speed": "0", "rotation": "0"}},
 		{Key: "b", Title: "Travel mouse", Values: Values{"connection": "Bluetooth", "speed": "10"}, Lacks: []string{"rotation"}},
+	}}, {ID: "playing", Title: "Apps playing", List: true, Each: true, Instant: true, Fields: []Field{
+		{ID: "mute", Title: "Muted", Kind: Switch},
+		{ID: "out", Title: "Plays on", Kind: Choice, Required: true},
+	}, Records: []Record{
+		{Key: "1", Title: "Music player", Values: Values{"mute": Off, "out": "hdmi"}, Options: map[string][]Option{"out": Titled("hdmi", "The screen's speakers", "jack", "Headphones")}},
+		{Key: "2", Title: "Film player", Values: Values{"mute": Off, "out": "usb"}, Options: map[string][]Option{"out": Titled("usb", "USB headset")},
+			Actions: []Action{{ID: "test", Title: "Play a test sound"}}},
 	}}}, nil
 }
 func (m *machine) Apply(_ context.Context, c Change) (*Request, error) {
@@ -77,7 +84,7 @@ func (m *machine) Apply(_ context.Context, c Change) (*Request, error) {
 }
 func (m *machine) zone() string { m.mu.Lock(); defer m.mu.Unlock(); return m.clock["zone"] }
 
-func start(t *testing.T, guard int) (*machine, *window, *uitest.Driver) {
+func start(t *testing.T, guard int, rows ...int) (*machine, *window, *uitest.Driver) {
 	m := &machine{clock: Values{"now": "noon", "zone": "UTC", "automatic": On}, guard: guard}
 	e, err := engine.New(t.TempDir(), m)
 	if err != nil {
@@ -85,7 +92,7 @@ func start(t *testing.T, guard int) (*machine, *window, *uitest.Driver) {
 	}
 	w := newWindow()
 	w.service = rpc.Local{Engine: e}
-	d := uitest.NewDriver(t, uitest.Size(100, 32), uitest.WithOptions(ui.Options{}))
+	d := uitest.NewDriver(t, uitest.Size(100, append(rows, 32)[0]), uitest.WithOptions(ui.Options{}))
 	w.app = d.App
 	w.start()
 	d.Start(w.root)
@@ -290,5 +297,14 @@ func TestDevicesOneAfterAnother(t *testing.T) {
 	see(t, d, "Desk mouse", "Travel mouse", "Bluetooth", "Angle (°)", "Defaults")
 	if strings.Count(d.Screen(), "Angle") != 1 {
 		t.Fatal("a mouse without an angle shows one:\n" + d.Screen())
+	}
+}
+
+func TestAppsOneAfterAnother(t *testing.T) {
+	_, _, d := start(t, 0, 80)
+	see(t, d, "Music player", "The screen's speakers", "Film player", "USB headset", "Play a test sound")
+	if typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"mute": On}) ||
+		!typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"volume": "4"}) {
+		t.Fatal("a switch waits, or a number half typed is taken")
 	}
 }

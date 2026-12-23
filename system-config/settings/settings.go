@@ -145,6 +145,23 @@ type Record struct {
 	Lacks []string `json:"lacks,omitempty"`
 	// Defaults are the values it goes back to, where it has its own: a device's.
 	Defaults Values `json:"defaults,omitempty"`
+	// Options are this record's own choices for a field, where they differ from one
+	// record to the next, as each sound card's profiles do.
+	Options map[string][]Option `json:"options,omitempty"`
+}
+
+// Fields are the section's fields as this record has them: its own choices put in.
+func (r Record) Fields(fields []Field) []Field {
+	if len(r.Options) == 0 {
+		return fields
+	}
+	out := slices.Clone(fields)
+	for i, f := range out {
+		if o, ok := r.Options[f.ID]; ok {
+			out[i].Options = o
+		}
+	}
+	return out
 }
 
 // Has tells whether the record has a field.
@@ -159,6 +176,12 @@ type Section struct {
 	// Pick makes a list one of devices, shown one at a time: chosen at the top, then
 	// all its fields, ready to be changed. A list it is too.
 	Pick bool `json:"pick,omitempty"`
+	// Each makes a list one whose records are all shown, one after another, each with
+	// its fields ready to be changed: for a few changed often, as apps playing sound.
+	Each bool `json:"each,omitempty"`
+	// Instant sections take each change as it is made, with no Apply: sound, as
+	// people expect a volume to.
+	Instant bool `json:"instant,omitempty"`
 	// None is what to say when a list has no records: "No touchpad found".
 	None    string   `json:"none,omitempty"`
 	Fields  []Field  `json:"fields"`

@@ -15,7 +15,7 @@ type fakeDevices struct {
 }
 
 func (f *fakeDevices) inputDevices(context.Context) ([]inputDevice, error) { return f.all, nil }
-func (f *fakeDevices) devicesChanged(context.Context) error               { f.changed++; return nil }
+func (f *fakeDevices) devicesChanged(context.Context) error                { f.changed++; return nil }
 
 func TestPeripherals(t *testing.T) {
 	keyboard := "sys/class/input/event4/device/"

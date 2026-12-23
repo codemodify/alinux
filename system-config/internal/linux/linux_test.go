@@ -471,19 +471,72 @@ func TestEffects(t *testing.T) {
 
 func TestSound(t *testing.T) {
 	h, calls := host(t, nil, map[string]string{"pw-dump": `[
-	{"id":40,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"speakers","node.description":"Speakers"},
+	{"id":30,"type":"PipeWire:Interface:Device","info":{"props":{"media.class":"Audio/Device"},"params":{
+	  "EnumProfile":[{"index":0,"name":"off","description":"Off","available":"yes"},{"index":1,"name":"stereo","description":"Stereo","available":"yes"},{"index":2,"name":"surround","description":"5.1","available":"no"}],
+	  "Profile":[{"index":1,"name":"stereo"}],
+	  "EnumRoute":[{"index":0,"direction":"Output","name":"speaker","description":"Speakers","available":"unknown","devices":[1]},
+	    {"index":1,"direction":"Output","name":"headphones","description":"Headphones","available":"no","devices":[1]},
+	    {"index":2,"direction":"Input","name":"mic","description":"Microphone","available":"yes","devices":[2]}],
+	  "Route":[{"index":0,"direction":"Output","name":"speaker","device":1}]}}},
+	{"id":40,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Sink","node.name":"speakers","node.description":"Speakers","device.id":30,"card.profile.device":1},
 	  "params":{"Props":[{"mute":false,"channelVolumes":[0.064,0.166375]}]}}},
-	{"id":41,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","node.name":"a player"}}},
+	{"id":42,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Audio/Source","node.name":"mic","node.description":"Microphone","device.id":30,"card.profile.device":2},
+	  "params":{"Props":[{"channelVolumes":[1]}]}}},
+	{"id":41,"type":"PipeWire:Interface:Node","info":{"props":{"media.class":"Stream/Output/Audio","node.name":"a player","application.name":"Player","media.name":"Song"},
+	  "params":{"Props":[{"channelVolumes":[1,1]}]}}},
 	{"id":2,"type":"PipeWire:Interface:Metadata","props":{"metadata.name":"default"},
-	  "metadata":[{"subject":0,"key":"default.audio.sink","type":"Spa:String:JSON","value":{"name":"speakers"}}]}]`})
+	  "metadata":[{"subject":0,"key":"default.audio.sink","type":"Spa:String:JSON","value":{"name":"speakers"}},
+	    {"subject":41,"key":"target.object","type":"Spa:Id","value":"speakers"}]}]`})
 	p := sound{h}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 1 || sections[0].Records[0].Values["volume"] != "55" || len(sections[0].Fields[0].Options) != 1 {
+	if err != nil || len(sections) != 4 {
 		t.Fatal(sections, err)
 	}
-	if err = apply(t, p, Request{Section: "output", Values: Values{"volume": "30", "mute": On}}); err != nil ||
-		!slices.Contains(*calls, "wpctl set-volume 40 30%") || !slices.Contains(*calls, "wpctl set-mute 40 1") {
+	out := sections[0].Records[0]
+	if v := out.Values; v["volume"] != "55" || v["balance"] != "27" || v["default"] != On || v["port"] != "speaker" || v["profile"] != "stereo" {
+		t.Fatal(v)
+	}
+	if len(out.Options["port"]) != 2 || out.Options["port"][1].Title != "Headphones (unplugged)" || len(out.Options["profile"]) != 2 {
+		t.Fatal(out.Options)
+	}
+	mic := sections[1].Records[0]
+	if !slices.Contains(mic.Lacks, "balance") || !slices.Contains(mic.Lacks, "port") || mic.Values["default"] != Off {
+		t.Fatal(mic)
+	}
+	if app := sections[2].Records[0]; app.Title != "Player: Song" || app.Values["device"] != "speakers" {
+		t.Fatal(app)
+	}
+	if err = apply(t, p, Request{Section: "outputs", Key: "speakers", Values: Values{"volume": "30", "mute": On, "balance": "0", "profile": "off", "port": "headphones"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"pw-cli set-param 40 Props { channelVolumes: [ 0.027, 0.027 ] }", "wpctl set-mute 40 1", "wpctl set-profile 30 0",
+		"pw-cli set-param 30 Route { index: 1, device: 1, save: true }"} {
+		if !slices.Contains(*calls, want) {
+			t.Fatal(want, *calls)
+		}
+	}
+	if err = apply(t, p, Request{Section: "inputs", Key: "mic", Values: Values{"default": On, "volume": "50"}}); err != nil ||
+		!slices.Contains(*calls, "wpctl set-default 42") || !slices.Contains(*calls, "wpctl set-volume 42 50%") {
 		t.Fatal(err, *calls)
+	}
+	if err = apply(t, p, Request{Section: "playing", Key: "41", Values: Values{"device": ""}}); err != nil ||
+		!slices.Contains(*calls, `pw-metadata 41 target.object "" Spa:String:JSON`) {
+		t.Fatal(err, *calls)
+	}
+	if err = apply(t, p, Request{Section: "outputs", Key: "speakers", Action: "test"}); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "pw-play --target speakers ") {
+		t.Fatal(err, *calls)
+	}
+}
+
+func TestBalance(t *testing.T) {
+	for _, b := range []int{-100, -40, 0, 27, 100} {
+		ch := channels(80, b)
+		if got := balance(ch[:]); got != b {
+			t.Errorf("%d came back as %d", b, got)
+		}
+	}
+	if w := testTone(); len(w) != 44+48000*4 || string(w[:4]) != "RIFF" {
+		t.Fatal(len(w))
 	}
 }
 
