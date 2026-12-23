@@ -83,8 +83,8 @@ func (p signin) Read(ctx context.Context) ([]Section, error) {
 			state = strings.Join(fingers, ", ")
 		}
 		s := Section{ID: "fingers", Title: "Fingerprints",
-			Help:   "A finger on the reader unlocks the screen. The first login after a start needs the password",
-			Fields: []Field{{ID: "state", Title: "Enrolled", Kind: Text, ReadOnly: true}},
+			Help:    "A finger on the reader unlocks the screen. The first login after a start needs the password",
+			Fields:  []Field{{ID: "state", Title: "Enrolled", Kind: Text, ReadOnly: true}},
 			Records: single(Values{"state": state}),
 			Actions: []Action{{ID: "enroll", Title: "Enrol a finger", Long: true, Help: "Touch the reader several times, as it asks",
 				Fields: []Field{{ID: "finger", Title: "Finger", Kind: Choice, Required: true, Options: fingerOptions}}}}}
