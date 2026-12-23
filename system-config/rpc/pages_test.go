@@ -59,7 +59,8 @@ func TestPages(t *testing.T) {
 	for _, a := range areas {
 		ids = append(ids, a.Group+":"+a.ID)
 	}
-	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:touchscreen", "hardware:tablet", "hardware:controllers", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
+	// Touchscreen, Drawing tablet and Game controllers: nothing plugged in.
+	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("pages %v, want %v", ids, want)
 	}

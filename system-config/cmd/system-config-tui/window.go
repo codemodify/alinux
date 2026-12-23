@@ -137,8 +137,44 @@ func (w *window) start() {
 				w.show(areas[0].ID)
 			}
 			w.settle(pending)
+			w.app.Go(w.followPages)
 		}
 	})
+}
+
+// pagesEvery is how often the list of pages is read again: a page of devices comes
+// when one is plugged in, and goes when the last is taken out.
+var pagesEvery = 3 * time.Second
+
+// followPages reads the list of pages again and again, and shows it where it changed.
+func (w *window) followPages(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(pagesEvery):
+		}
+		areas, err := w.service.Areas(ctx)
+		if err != nil {
+			continue
+		}
+		w.app.Do(func() {
+			same := len(areas) == len(w.areas)
+			for i := 0; same && i < len(areas); i++ {
+				same = areas[i].ID == w.areas[i].ID
+			}
+			if same {
+				return
+			}
+			w.areas, w.rows = areas, sidebar(areas)
+			w.list.SetCount(len(w.rows))
+			for i, r := range w.rows {
+				if r.area >= 0 && areas[r.area].ID == w.current {
+					w.list.SetSelected(i)
+				}
+			}
+		})
+	}
 }
 
 // background works off the screen's goroutine, then shows the result on it.
