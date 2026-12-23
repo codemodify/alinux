@@ -37,6 +37,7 @@ type directAnswer struct {
 	Languages []typed
 	Typing    []string
 	Devices   []inputDevice
+	Looks     []frameLook
 }
 
 // inputDevice is a keyboard, mouse, touchpad, touchscreen or tablet as the desktop
@@ -111,6 +112,12 @@ func (d direct) input(ctx context.Context) (input, error) {
 	return a.Input, err
 }
 
+// looks are those it can frame windows in.
+func (d direct) looks(ctx context.Context) ([]frameLook, error) {
+	a, err := d.talk(ctx, map[string]bool{"ask": true})
+	return a.Looks, err
+}
+
 // Locking and darkening are among its settings.
 func (direct) idles() bool { return true }
 
@@ -148,6 +155,19 @@ func (r running) draws() bool                                   { return r.now()
 func (r running) identify(ctx context.Context) error            { return r.now().identify(ctx) }
 func (r running) show(ctx context.Context, all, now wanted, replace bool) error {
 	return r.now().show(ctx, all, now, replace)
+}
+
+// looks are those the desktop that runs can frame windows in; none for one that cannot.
+func (r running) looks(ctx context.Context) ([]frameLook, error) {
+	if f, ok := r.now().(framer); ok {
+		return f.looks(ctx)
+	}
+	return nil, nil
+}
+
+// framer is a desktop that frames windows in a look chosen.
+type framer interface {
+	looks(ctx context.Context) ([]frameLook, error)
 }
 
 // devices is the desktop that sets each input device by itself, if the one that runs does.

@@ -105,6 +105,21 @@ type wanted struct {
 	Night *night `json:"night,omitempty"`
 	// Remote shows the desktop over VNC; nil is to nobody.
 	Remote *remoteDesk `json:"remote,omitempty"`
+	// Frames is the look of the frames round windows; nil is the desktop's own.
+	Frames *frames `json:"frames,omitempty"`
+}
+
+// frames are the look of windows' frames: their border, title bar and buttons. Look is
+// one of goframework's looks, by name; empty is the desktop's own.
+type frames struct {
+	Look string `json:"look,omitempty"`
+}
+
+// frameLook is a look a desktop can frame windows in.
+type frameLook struct {
+	Name, Title, Lineage string
+	Year                 int
+	Dark                 bool
 }
 
 // remoteDesk is the desktop shown over the network (graphics.go).
@@ -175,7 +190,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -196,6 +211,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 		w.Night = now.Night
 		if w.Night.Warmth == 0 { // off again
 			w.Night = nil
+		}
+	}
+	if now.Frames != nil {
+		w.Frames = now.Frames
+		if *w.Frames == (frames{}) {
+			w.Frames = nil
 		}
 	}
 	if now.Remote != nil {

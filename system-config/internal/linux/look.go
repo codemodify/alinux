@@ -118,6 +118,11 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		}
 		all = append(all, s)
 	}
+	if f, ok := p.d.(framer); ok && p.d != nil {
+		if s, has := p.frames(ctx, f); has {
+			all = append(all, s)
+		}
+	}
 	if p.style {
 		all = append(all, p.fonts(ctx))
 	}
@@ -406,6 +411,9 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	if c.Section == "wallpaper" {
 		return p.applyWallpaper(ctx, c)
+	}
+	if c.Section == "frames" {
+		return nil, p.applyFrames(ctx, c)
 	}
 	if c.Section == "effects" {
 		turn := c.Values["turn"]
