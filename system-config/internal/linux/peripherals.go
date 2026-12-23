@@ -198,7 +198,11 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 	plain := func(id, title, none string, kinds ...string) Section {
 		s := Section{ID: id, Title: title, List: true, None: none, Fields: []Field{connection}}
 		for _, d := range of(kinds...) {
-			s.Records = append(s.Records, Record{Key: fileName(d.Kind, d.Name), Title: d.Name, Values: Values{"connection": connected(d.Bus)}})
+			r := Record{Key: fileName(d.Kind, d.Name), Title: d.Name, Values: Values{"connection": connected(d.Bus)}}
+			if d.Kind == "controller" {
+				r.Actions = []Action{testAction}
+			}
+			s.Records = append(s.Records, r)
 		}
 		return s
 	}
@@ -211,7 +215,11 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 			s.Fields = append(s.Fields, k.field)
 		}
 		for _, d := range of(f.kinds...) {
-			s.Records = append(s.Records, knobs(f.knobs).record(d))
+			r := knobs(f.knobs).record(d)
+			if d.Kind == "tablet" {
+				r.Actions = []Action{testAction}
+			}
+			s.Records = append(s.Records, r)
 		}
 		out = append(out, s)
 	}
@@ -220,6 +228,9 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 }
 
 func (p peripherals) Apply(ctx context.Context, c Change) (*Request, error) {
+	if c.Action == "test" {
+		return nil, p.test(ctx, c)
+	}
 	i := slices.IndexFunc(feels, func(f feel) bool { return f.section.ID == c.Section })
 	desk := p.desk()
 	if i < 0 || c.Action != "" {

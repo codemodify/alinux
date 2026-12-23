@@ -1,7 +1,12 @@
 package linux
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/codemodify/alinux/system-config/devices"
@@ -70,5 +75,38 @@ func TestPeripherals(t *testing.T) {
 	}
 	if err := apply(t, p, Request{Section: "mice", Key: m.Records[0].Key, Values: Values{"rotation": "90"}}); err == nil {
 		t.Fatal("a mouse without rotation was turned")
+	}
+}
+
+func TestControllerTest(t *testing.T) {
+	pad := "sys/class/input/event8/device/"
+	var events bytes.Buffer
+	for _, e := range [][3]int{{evKey, 0x130, 1}, {evKey, 0x130, 0}, {evAbs, 0, 1200}, {evAbs, 1, -300}} {
+		events.Write(make([]byte, strconv.IntSize/8*2))
+		binary.Write(&events, binary.NativeEndian, struct {
+			Type, Code uint16
+			Value      int32
+		}{uint16(e[0]), uint16(e[1]), int32(e[2])})
+	}
+	h, _ := host(t, map[string]string{
+		pad + "name": "Xbox Wireless Controller", pad + "id/bustype": "0005", pad + "id/vendor": "045e", pad + "id/product": "0b13",
+		pad + "capabilities/key": "7fff000000000000 0 0 0 0", pad + "capabilities/rel": "0", pad + "capabilities/abs": "3003f", pad + "properties": "0",
+		"dev/input/event8": events.String(),
+	}, nil)
+	p := peripherals{h: h, desk: func() devicesDesktop { return nil }, dir: t.TempDir()}
+	sections, _ := p.Read(ctx)
+	i := slices.IndexFunc(sections, func(s Section) bool { return s.ID == "controllers" })
+	if i < 0 || len(sections[i].Records) != 1 || len(sections[i].Records[0].Actions) != 1 {
+		t.Fatal(sections)
+	}
+	var out strings.Builder
+	key := sections[i].Records[0].Key
+	if _, err := p.Apply(ctx, Change{Request: Request{Section: "controllers", Key: key, Action: "test"}, Output: &out}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Pressed: A", "Let go: A", "left stick x 1200, left stick y -300", "Done."} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatal(want, "\n", out.String())
+		}
 	}
 }
