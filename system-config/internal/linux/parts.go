@@ -53,6 +53,10 @@ func User(h *Host) []settings.Part {
 			parts = append(parts, showing{h, d})
 		}
 	}
+	if hasProgram(backupTool) {
+		home, _ := os.UserHomeDir()
+		parts = append(parts, backups{h: h, config: userConfig(), home: home})
+	}
 	if hasProgram("clinux-lock") {
 		parts = append(parts, signin{h: h, state: userState(), finger: hasProgram("fprintd-list")})
 	}

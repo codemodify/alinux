@@ -1,0 +1,12 @@
+[Unit]
+Description=A copy of your files each day, as set in Settings, Backup
+ConditionUser=!@system
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=1h
+# A day the machine was off is made up for when it is on again.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
