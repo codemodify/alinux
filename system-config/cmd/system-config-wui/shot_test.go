@@ -25,7 +25,8 @@ type sample struct {
 }
 
 func (s *sample) About() Area {
-	return Area{ID: "devices", Title: "Keyboard, mouse and screens", Help: "A sample of every kind of section", GroupTitle: "This Machine"}
+	return Area{ID: "devices", Title: "Keyboard, mouse and screens", Help: "A sample of every kind of section", GroupTitle: "This Machine",
+		Related: []Related{{ID: "cursor", Title: "Pointer"}, {ID: "accessibility", Title: "Accessibility"}}}
 }
 
 func (s *sample) Read(context.Context) ([]Section, error) {

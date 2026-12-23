@@ -102,3 +102,8 @@ dialog .buttons { justify-content: flex-end; }
 /* The mark of what asks for an administrator's password. */
 .lock { display: inline-flex; vertical-align: -2px; margin-right: 6px; opacity: .75; }
 .approval { margin-right: 12px; align-self: center; white-space: nowrap; }
+
+/* Pages people look for next, at the end of a page. */
+.related ul { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+.related a { color: var(--accent, #2b7bd0); text-decoration: none; }
+.related a:hover { text-decoration: underline; }

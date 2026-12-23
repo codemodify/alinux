@@ -224,6 +224,14 @@ type Area struct {
 	// tablet: it says so if opened, and an interface may leave it out of its list.
 	Absent   bool      `json:"absent,omitempty"`
 	Sections []Section `json:"sections,omitempty"`
+	// Related are pages people look for next, as links at the page's end.
+	Related []Related `json:"related,omitempty"`
+}
+
+// Related is a link to another page.
+type Related struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
 }
 
 // Request changes the values of a record, or runs an action when Action is set.

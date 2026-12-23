@@ -83,6 +83,11 @@ func (p Pages) page(ctx context.Context, id string) (settings.Group, settings.Pa
 // left out.
 func compose(g settings.Group, pg settings.Page, have map[string]settings.Area) settings.Area {
 	out := settings.Area{ID: pg.ID, Title: pg.Title, Help: pg.Help, Group: g.ID, GroupTitle: g.Title}
+	for _, id := range pg.Related {
+		if _, other, ok := settings.PageOf(id); ok {
+			out.Related = append(out.Related, settings.Related{ID: other.ID, Title: other.Title})
+		}
+	}
 	for _, f := range pg.From {
 		a, ok := have[f.Area]
 		if !ok {

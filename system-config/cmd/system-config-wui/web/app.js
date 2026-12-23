@@ -82,9 +82,20 @@ async function loadAreas() {
     return;
   }
   drawSidebar();
-  const wanted = decodeURIComponent(location.hash.slice(1));
-  const first = state.areas.find((a) => a.id === wanted) || state.areas[0];
-  if (first) open(first.id);
+  const [page, part] = linked();
+  const first = state.areas.find((a) => a.id === page) || state.areas[0];
+  if (first) open(first.id, first.id === page ? part : "");
+  // A settings link followed in the page, or typed: #page or #page/section.
+  window.addEventListener("hashchange", () => {
+    const [page, part] = linked();
+    if (page && (page !== state.current || part)) leaving(() => open(page, part));
+  });
+}
+
+// linked is the page and section the address names: #power/battery.
+function linked() {
+  const [page, part] = decodeURIComponent(location.hash.slice(1)).split("/");
+  return [page || "", part || ""];
 }
 
 function drawSidebar() {
@@ -127,10 +138,11 @@ function leaving(then) {
   ]);
 }
 
-function open(id) {
+function open(id, part) {
   if (state.watch) state.watch.close();
   forget();
   state.current = id;
+  state.part = part || ""; // the section to bring into view once drawn
   state.shown = null;
   history.replaceState(null, "", "#" + encodeURIComponent(id));
   const known = state.areas.find((a) => a.id === id) || { title: id };
@@ -188,7 +200,17 @@ function draw(area) {
   } else {
     page.replaceChildren(...area.sections.map((s) => section(area, s)));
   }
+  if ((area.related || []).length) {
+    // Pages people look for next.
+    page.append(el("section", { class: "related" }, el("h2", { text: "Related settings" }),
+      el("ul", {}, area.related.map((r) => el("li", {}, el("a", { href: "#" + encodeURIComponent(r.id), text: r.title }))))));
+  }
   page.scrollTop = scroll;
+  if (state.part) {
+    const there = document.getElementById("section-" + state.part);
+    state.part = "";
+    if (there) there.scrollIntoView({ block: "start" });
+  }
   if (focused) {
     const again = page.querySelector(`[data-at="${CSS.escape(focused)}"]`);
     if (again) again.focus();
@@ -205,7 +227,7 @@ function fieldsOf(s, r) {
 }
 
 function section(area, s) {
-  const box = el("section", {}, el("h2", {}, s.admin ? lock() : null, s.title));
+  const box = el("section", { id: "section-" + s.id }, el("h2", {}, s.admin ? lock() : null, s.title));
   if (s.help) box.append(el("p", { class: "muted", text: s.help }));
   const records = s.records || [];
   const buttons = [];
