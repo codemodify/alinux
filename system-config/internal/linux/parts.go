@@ -26,8 +26,8 @@ func Machine(h *Host) []settings.Part {
 	if hasProgram(diskTool) {
 		parts = append(parts, encryption{h}, updates{h})
 	}
-	if hasProgram(fwupdTool) {
-		parts = append(parts, firmware{h})
+	if h.exists(efiDirectory) { // a machine started by UEFI; the BIOS kind has no table
+		parts = append(parts, firmwarePage{h})
 	}
 	return parts
 }
