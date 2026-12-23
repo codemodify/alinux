@@ -77,6 +77,7 @@ var Layout = []Group{
 		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}, Related: []string{"theme", "lock"}},
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}, Related: []string{"accessibility"}},
 		{ID: "shortcuts", Title: "Keyboard shortcuts", Help: "Every shortcut of the desktop in one place, and your own", From: []From{all("shortcuts")}, Related: []string{"keyboard", "accessibility"}},
+		{ID: "panel", Title: "Panel", Help: "Where the panel is, how it shows, and what is on it", From: []From{all("panel")}, Related: []string{"applets", "notifications"}},
 		{ID: "applets", Title: "Panel add-ons", Help: "Programs that show something on the panel, drawn as the desktop draws its own", From: []From{all("applets")}, Related: []string{"notifications", "permissions"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}, Related: []string{"power", "users"}},

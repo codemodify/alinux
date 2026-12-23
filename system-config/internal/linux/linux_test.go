@@ -1306,3 +1306,25 @@ func TestApplets(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The panel: its edge, and its parts turned off and on, in the file clinux's shell follows.
+func TestPanel(t *testing.T) {
+	h, _ := host(t, nil, nil)
+	p := panel{h: h, config: "/home/a/.config"}
+	sections, _ := p.Read(ctx)
+	if sections[0].Records[0].Values["edge"] != "top" || len(sections[1].Records) != len(panelParts) {
+		t.Fatal(sections)
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"edge": "middle"}}); err == nil {
+		t.Fatal("a panel in the middle")
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"edge": "left", "floating": On, "hide": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "parts", Key: "clock", Values: Values{"shown": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.prefs(); got.Edge != "left" || !got.Floating || !slices.Equal(got.Off, []string{"clock"}) {
+		t.Fatal(got)
+	}
+}
