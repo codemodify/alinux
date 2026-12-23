@@ -60,7 +60,7 @@ func TestPages(t *testing.T) {
 		ids = append(ids, a.Group+":"+a.ID)
 	}
 	// Pages of devices stay when there is none: they say so.
-	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:touchscreen", "hardware:tablet", "hardware:controllers", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:language", ":extra"}
+	want := []string{"hardware:keyboard", "hardware:mouse", "hardware:touchpad", "hardware:touchscreen", "hardware:tablet", "hardware:controllers", "hardware:monitors", "hardware:power", "desktop:cursor", "desktop:lock", "desktop:accessibility", "desktop:language", ":extra"}
 	if !slices.Equal(ids, want) {
 		t.Fatalf("pages %v, want %v", ids, want)
 	}

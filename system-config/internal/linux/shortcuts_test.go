@@ -127,3 +127,22 @@ func TestSplitCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestTypingHelp(t *testing.T) {
+	d, s := desk(t)
+	p := pointer{h: s.h, d: d}
+	if err := apply(t, p, Request{Section: "typing", Values: Values{"sticky": On, "slow": Off, "slow_for": "300", "bounce": On, "bounce_for": "700"}}); err != nil {
+		t.Fatal(err)
+	}
+	if i := d.in; !i.StickyKeys || i.SlowKeys != 0 || i.BounceKeys != 700 {
+		t.Fatalf("shown %+v", i)
+	}
+	sections, _ := p.Read(ctx)
+	typing, ok := Area{Sections: sections}.Section("typing")
+	if !ok {
+		t.Fatal("no typing section")
+	}
+	if v := typing.Records[0].Values; v["sticky"] != On || v["slow"] != Off || v["slow_for"] != "300" || v["bounce_for"] != "700" {
+		t.Errorf("read back as %v", v)
+	}
+}

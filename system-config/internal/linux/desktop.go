@@ -84,6 +84,11 @@ type input struct {
 	PointerSize float64 `json:"pointer_size,omitempty"`
 	// Languages can be typed in besides those of the machine's keyboard.
 	Languages []string `json:"languages,omitempty"`
+	// StickyKeys, SlowKeys and BounceKeys help with typing; the times in milliseconds,
+	// 0 for off.
+	StickyKeys bool `json:"sticky_keys,omitempty"`
+	SlowKeys   int  `json:"slow_keys,omitempty"`
+	BounceKeys int  `json:"bounce_keys,omitempty"`
 
 	touchpad bool
 	known    []typed  // the languages there are; none where the desktop has no choice

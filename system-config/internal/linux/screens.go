@@ -435,6 +435,7 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 	var out []Section
 	out = append(out, p.keys(i))
 	if p.d.draws() {
+		out = append(out, typingHelp(i))
 		size := "1"
 		if i.PointerSize > 1 {
 			size = strconv.FormatFloat(i.PointerSize, 'f', -1, 64)
@@ -472,6 +473,26 @@ func (p pointer) keys(i input) Section {
 	s.Fields = append(s.Fields, delay, rate, Field{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try})
 	s.Records = single(values)
 	return s
+}
+
+// Slow and bounce keys wait this long, in milliseconds, until another time is chosen.
+const usualSlow, usualBounce = 300, 500
+
+// typingHelp is for those who find keys hard to press, as every desktop has it.
+func typingHelp(i input) Section {
+	ms := func(id, title, help string) Field {
+		return Field{ID: id, Title: title, Help: help, Kind: Number, Unit: "ms", Min: 50, Max: 5000, Required: true, Beside: true}
+	}
+	values := Values{"sticky": SwitchValue(i.StickyKeys), "slow": SwitchValue(i.SlowKeys > 0), "bounce": SwitchValue(i.BounceKeys > 0),
+		"slow_for": strconv.Itoa(cmp.Or(i.SlowKeys, usualSlow)), "bounce_for": strconv.Itoa(cmp.Or(i.BounceKeys, usualBounce))}
+	return Section{ID: "typing", Title: "Typing", Export: true, Fields: []Field{
+		{ID: "sticky", Title: "Sticky keys", Help: "Shift, Ctrl, Alt and Super pressed alone are held for the next key; pressed twice, until pressed again", Kind: Switch},
+		{ID: "slow", Title: "Slow keys", Help: "A key counts only once it is held a while", Kind: Switch},
+		ms("slow_for", "Held for", "How long a key is held before it counts"),
+		{ID: "bounce", Title: "Bounce keys", Help: "A key pressed again too soon is left out", Kind: Switch},
+		ms("bounce_for", "Within", "How soon after it is let go a key pressed again is left out"),
+		{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try},
+	}, Records: single(values)}
 }
 
 // numLocks are how Num Lock can be when the desktop starts.
@@ -556,6 +577,17 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 				return nil, Errorf("model", "there is no such keyboard")
 			}
 			i.Model = c.Values["model"]
+		}
+	case "typing":
+		if !p.d.draws() {
+			return nil, wrongRequest(c)
+		}
+		i.StickyKeys, i.SlowKeys, i.BounceKeys = on("sticky"), 0, 0
+		if on("slow") {
+			i.SlowKeys = number("slow_for")
+		}
+		if on("bounce") {
+			i.BounceKeys = number("bounce_for")
 		}
 	case "cursor":
 		if _, ok := FindOption(pointerSizes, c.Values["size"]); !ok || !p.d.draws() {

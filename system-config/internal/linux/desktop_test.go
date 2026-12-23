@@ -183,7 +183,7 @@ func TestPointerSections(t *testing.T) {
 	p := pointer{s.h, d}
 	d.in = input{RepeatRate: 25, RepeatDelay: 600, touchpad: true}
 	// Mice and touchpads are set each by itself now, among the peripherals.
-	if sections, _ := p.Read(ctx); len(sections) != 2 || sections[0].ID != "keys" || sections[1].ID != "cursor" {
+	if sections, _ := p.Read(ctx); len(sections) != 3 || sections[0].ID != "keys" || sections[1].ID != "typing" || sections[2].ID != "cursor" {
 		t.Fatal(sections)
 	}
 	d.fail = os.ErrInvalid
