@@ -1368,7 +1368,7 @@ func TestWidgets(t *testing.T) {
 	h, _ := host(t, map[string]string{"/home/a/.config/clinux/widgets.json": `{"desktop":["clock"]}`}, nil)
 	p := widgets{h: h, config: "/home/a/.config"}
 	sections, _ := p.Read(ctx)
-	if v := sections[0].Records[0].Values; v["media"] != On || v["battery"] != On {
+	if v := sections[1].Records[0].Values; v["media"] != On || v["battery"] != On {
 		t.Fatal(v)
 	}
 	if err := apply(t, p, Request{Section: "lock", Values: Values{"media": "maybe"}}); err == nil {
@@ -1381,8 +1381,45 @@ func TestWidgets(t *testing.T) {
 		t.Fatal(w)
 	}
 	sections, _ = p.Read(ctx)
-	if v := sections[0].Records[0].Values; v["media"] != Off || v["battery"] != On {
+	if v := sections[1].Records[0].Values; v["media"] != Off || v["battery"] != On {
 		t.Fatal(v)
+	}
+}
+
+// Widgets on the desktop: the desktop's own and each applet installed, in the order they
+// were turned on.
+func TestDeskWidgets(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		"/home/a/.config/clinux/widgets.json":              `{"desktop":["clock"],"lockOff":["battery"]}`,
+		"/home/a/.local/share/clinux/applets/weather.json": `{"title":"Weather","command":["weather"]}`,
+	}, nil)
+	p := widgets{h: h, config: "/home/a/.config", data: "/home/a/.local/share"}
+	sections, _ := p.Read(ctx)
+	desk := sections[0]
+	var keys []string
+	for _, r := range desk.Records {
+		keys = append(keys, r.Key)
+	}
+	if desk.ID != "desktop" || !slices.Equal(keys, []string{"clock", "calendar", "media", "applet.weather"}) {
+		t.Fatal(desk.ID, keys)
+	}
+	if desk.Records[0].Values["on"] != On || desk.Records[1].Values["on"] != Off {
+		t.Fatal(desk.Records)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Key: "applet.gone", Values: Values{"on": On}}); err == nil {
+		t.Fatal("an applet not installed")
+	}
+	if err := apply(t, p, Request{Section: "desktop", Key: "applet.weather", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Key: "calendar", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "desktop", Key: "clock", Values: Values{"on": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.prefs(); !slices.Equal(w.Desktop, []string{"applet.weather", "calendar"}) || !slices.Equal(w.LockOff, []string{"battery"}) {
+		t.Fatal(w)
 	}
 }
 
