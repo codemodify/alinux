@@ -273,9 +273,9 @@ func (p sound) Read(ctx context.Context) ([]Section, error) {
 			}}
 		}
 		sec.Fields = append(sec.Fields,
-			Field{ID: "volume", Title: "Volume", Kind: Number, Unit: "%", Min: 0, Max: 150, Required: true},
+			Field{ID: "volume", Title: "Volume", Kind: Number, Unit: "%", Min: 0, Max: 150, Required: true, Slide: true},
 			Field{ID: "mute", Title: "Muted", Kind: Switch},
-			Field{ID: "balance", Title: "Balance", Help: "-100 is the left only, 100 the right only", Kind: Number, Min: -100, Max: 100, Required: true},
+			Field{ID: "balance", Title: "Balance", Help: "-100 is the left only, 100 the right only", Kind: Number, Min: -100, Max: 100, Required: true, Slide: true},
 			Field{ID: "port", Title: map[bool]string{true: "Plays through", false: "Hears through"}[output], Kind: Choice, Required: true},
 			Field{ID: "profile", Title: "Profile", Help: "How the card is used: its channels, and for a headset its quality", Kind: Choice, Required: true},
 			Field{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true},
@@ -347,7 +347,7 @@ func (p sound) Read(ctx context.Context) ([]Section, error) {
 			}
 		}
 		sec.Fields = []Field{
-			{ID: "volume", Title: "Volume", Kind: Number, Unit: "%", Min: 0, Max: 150, Required: true},
+			{ID: "volume", Title: "Volume", Kind: Number, Unit: "%", Min: 0, Max: 150, Required: true, Slide: true},
 			{ID: "mute", Title: "Muted", Kind: Switch},
 			{ID: field, Title: to, Kind: Choice, Options: options},
 		}

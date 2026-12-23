@@ -84,6 +84,9 @@ type Field struct {
 	Default string `json:"default,omitempty"`
 	// Unit follows a number wherever it is shown: "ms".
 	Unit string `json:"unit,omitempty"`
+	// Slide shows a number as a level along a slider, as a volume or a speed, where a
+	// window can draw one.
+	Slide bool `json:"slide,omitempty"`
 	// Beside puts it on the line of the field before it: parts of one setting, as the
 	// key repeat's switch, its delay and its rate.
 	Beside bool `json:"beside,omitempty"`

@@ -92,7 +92,7 @@ func (p power) Read(ctx context.Context) ([]Section, error) {
 	if light := p.backlight(); light != "" {
 		if most := p.number(light + "/max_brightness"); most > 0 {
 			percent := math.Round(p.number(light+"/brightness") * 100 / most)
-			out = append(out, Section{ID: "screen", Title: "Screen", Fields: []Field{{ID: "brightness", Title: "Brightness", Help: "Percent", Kind: Number, Min: 1, Max: 100}},
+			out = append(out, Section{ID: "screen", Title: "Screen", Fields: []Field{{ID: "brightness", Title: "Brightness", Kind: Number, Unit: "%", Min: 1, Max: 100, Required: true, Slide: true}},
 				Actions: []Action{{ID: "brighter", Title: "Brighter"}, {ID: "darker", Title: "Darker"}},
 				Records: single(Values{"brightness": strconv.Itoa(int(max(percent, 1)))})})
 		}

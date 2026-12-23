@@ -61,7 +61,7 @@ var (
 	knobEnabled = knob{Field{ID: "enabled", Title: "Enabled", Help: "Off, it does nothing", Kind: Switch}, "Enabled", asSwitch}
 	knobLeft    = knob{Field{ID: "left", Title: "Left-handed", Help: "Swaps the left and right buttons", Kind: Switch}, "LeftHanded", asSwitch}
 	knobMiddle  = knob{Field{ID: "middle", Title: "Press both buttons to middle-click", Help: "Clicks come a little later", Kind: Switch}, "MiddleClick", asSwitch}
-	knobSpeed   = knob{Field{ID: "speed", Title: "Pointer speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true}, "Speed", asIs}
+	knobSpeed   = knob{Field{ID: "speed", Title: "Pointer speed", Help: "From -100, slow, to 100, fast", Kind: Number, Min: -100, Max: 100, Required: true, Slide: true}, "Speed", asIs}
 	knobAccel   = knob{Field{ID: "accel", Title: "Pointer acceleration", Help: "A fast move goes further than a slow one of the same length", Kind: Switch}, "Flat", asNotSwitch}
 	knobScroll  = knob{Field{ID: "scroll", Title: "Scrolling speed", Kind: Choice, Required: true, Options: scrollSpeeds}, "ScrollSpeed", asIs}
 	knobScreen  = knob{Field{ID: "screen", Title: "Works on", Help: "The screen it points at, where there are more", Kind: Choice, Options: mainScreen}, "Screen", asIs}
