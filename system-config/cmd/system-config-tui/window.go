@@ -241,6 +241,19 @@ func (w *window) show(area string) {
 		for {
 			err := w.service.Watch(watching, area, func(a settings.Area) {
 				say(func() {
+					if again && a.ID == w.shown.ID {
+						came, went := settings.DevicesChanged(w.shown.Sections, a.Sections)
+						var news []string
+						for _, d := range came {
+							news = append(news, "Connected: "+d)
+						}
+						for _, d := range went {
+							news = append(news, "Removed: "+d)
+						}
+						if len(news) > 0 {
+							w.status.SetText(strings.Join(news, ". ") + " ")
+						}
+					}
 					w.draw(a, again)
 					again = true
 				})

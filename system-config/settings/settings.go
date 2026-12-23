@@ -370,3 +370,35 @@ func Check(fields []Field, values Values, complete bool) error {
 	}
 	return nil
 }
+
+// DevicesChanged tells which devices came and which went between two readings of the same
+// sections: the records of their sections of devices (Pick), by title. A window says
+// so, as KDE does, while the page is open.
+func DevicesChanged(before, now []Section) (came, went []string) {
+	for _, s := range now {
+		if !s.Pick {
+			continue
+		}
+		i := slices.IndexFunc(before, func(b Section) bool { return b.ID == s.ID })
+		if i < 0 {
+			continue
+		}
+		had := map[string]bool{}
+		for _, r := range before[i].Records {
+			had[r.Key] = true
+		}
+		has := map[string]bool{}
+		for _, r := range s.Records {
+			has[r.Key] = true
+			if !had[r.Key] {
+				came = append(came, r.Title)
+			}
+		}
+		for _, r := range before[i].Records {
+			if !has[r.Key] {
+				went = append(went, r.Title)
+			}
+		}
+	}
+	return came, went
+}
