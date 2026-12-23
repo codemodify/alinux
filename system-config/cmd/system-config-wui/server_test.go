@@ -154,4 +154,12 @@ func TestPage(t *testing.T) {
 	} else if json.NewDecoder(r.Body).Decode(&history); len(history.Entries) != 1 || history.Entries[0]["undoable"] != true {
 		t.Fatal(history)
 	}
+
+	// What is set and not applied, as the command that does the same.
+	var command struct{ Text string }
+	if r, err := c.Post(l.URL+"/api/command", "application/json", strings.NewReader(`{"area":"time","held":{"clock/":{"zone":"UTC"}}}`)); err != nil {
+		t.Fatal(err)
+	} else if json.NewDecoder(r.Body).Decode(&command); command.Text != "system-config set time/clock zone=UTC" {
+		t.Errorf("the command is %q", command.Text)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -61,6 +62,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/keep", s.keep)
 	mux.HandleFunc("POST /api/undo", s.undo)
 	mux.HandleFunc("GET /api/history", s.history)
+	mux.HandleFunc("POST /api/command", s.command)
 }
 
 func reply(w http.ResponseWriter, v any) {
@@ -244,4 +246,31 @@ func (s *server) history(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Pending = pendingOf(pending)
 	reply(w, out)
+}
+
+// command writes changes not applied yet as the system-config commands that make them:
+// the page shows them beside Apply, to copy into a script.
+func (s *server) command(w http.ResponseWriter, r *http.Request) {
+	var asked struct {
+		Area string `json:"area"`
+		// Held are the values set, by section and record: "section/key".
+		Held map[string]settings.Values `json:"held"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&asked); err != nil {
+		http.Error(w, "unreadable", http.StatusBadRequest)
+		return
+	}
+	a, err := s.service.Read(r.Context(), asked.Area)
+	var lines []string
+	if err == nil {
+		for _, sec := range a.Sections {
+			for _, rec := range sec.Records {
+				if held := asked.Held[sec.ID+"/"+rec.Key]; len(held) > 0 {
+					lines = append(lines, settings.Command(a.ID, sec, rec.Key, held))
+				}
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"text": strings.Join(lines, "\n")})
 }

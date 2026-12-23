@@ -348,6 +348,21 @@ function marks() {
   $("bar").hidden = !some;
   $("apply").disabled = !changed() || state.working > 0;
   $("reset").disabled = !changed() || state.working > 0;
+  showCommand();
+}
+
+// showCommand shows what was set and not applied as the system-config commands that do
+// the same, as the service writes them.
+let commandAsked = 0;
+async function showCommand() {
+  const line = $("command");
+  if (!changed() || !state.shown) { line.hidden = true; return; }
+  const n = ++commandAsked;
+  const a = await getJSON("/api/command", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ area: state.shown.id, held: state.held }) });
+  if (n !== commandAsked) return;
+  line.textContent = a.text || "";
+  line.hidden = !a.text;
 }
 
 // The screens' arrangement: each a box at its place, to click or drag.
