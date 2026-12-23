@@ -51,6 +51,9 @@ func (p network) Read(ctx context.Context) ([]Section, error) {
 		links.Records = append(links.Records, Record{Key: name, Title: name, Values: v})
 	}
 	wireless, err := p.wifi(ctx)
+	if hotspot, ok := p.hotspot(ctx); ok {
+		wireless = append(wireless, hotspot)
+	}
 	return append(append(p.airplane(), wireless...), links), err
 }
 
@@ -158,6 +161,8 @@ func (p network) Apply(ctx context.Context, c Change) (*Request, error) {
 	case "links":
 	case "airplane":
 		return nil, p.applyAirplane(ctx, c)
+	case "hotspot":
+		return nil, p.applyHotspot(ctx, c)
 	default:
 		return p.applyWifi(ctx, c)
 	}

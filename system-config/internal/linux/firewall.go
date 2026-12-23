@@ -30,6 +30,8 @@ type firewallRules struct {
 	Remote []string `json:"remote,omitempty"`
 	// Discovery lets in what devices on this network say about themselves.
 	Discovery bool `json:"discovery,omitempty"`
+
+	hotspot string // the Wi-Fi device sharing as a hotspot now
 }
 
 type allowedPort struct {
@@ -94,6 +96,12 @@ func (r firewallRules) ruleset(public ...string) (string, error) {
 		meta l4proto { icmp, ipv6-icmp } accept
 		ip6 saddr fe80::/10 udp dport 546 accept
 `)
+	if hotspot := r.hotspot; hotspot != "" { // its guests ask it for addresses
+		if !validDevice(hotspot) {
+			return "", fmt.Errorf("%q is not a network device", hotspot)
+		}
+		fmt.Fprintf(&b, "\t\tiifname %q udp dport 67 accept\n", hotspot)
+	}
 	for _, device := range public {
 		if !validDevice(device) {
 			return "", fmt.Errorf("%q is not a network device", device)
@@ -132,6 +140,7 @@ func LoadFirewall(ctx context.Context, h *Host) error {
 		r = firewallRules{Enabled: true}
 	}
 	public, _ := h.shield(ctx)
+	r.hotspot, _, _ = strings.Cut(h.read(hotspotNow), "\n")
 	text, ruleErr := r.ruleset(public...)
 	if ruleErr != nil {
 		err = ruleErr
@@ -169,6 +178,7 @@ func portFields() []Field {
 // put makes rules hold now and from the next start on.
 func (p firewall) put(ctx context.Context, r firewallRules) error {
 	public, _ := p.h.shield(ctx)
+	r.hotspot, _, _ = strings.Cut(p.h.read(hotspotNow), "\n")
 	rules, err := r.ruleset(public...)
 	if err != nil {
 		return err
