@@ -33,6 +33,7 @@ type window struct {
 	asked   int    // counts pages asked for, so that a late one is dropped
 	leave   func() // stops watching the area shown
 	waiting bool   // the question whether to keep a change shows
+	trying  bool   // the next Apply is a Try: for now
 	shown   settings.Area
 	// held are the values set and not applied yet, by section ("area/section"):
 	// they outlast the page being drawn again, and going to another page.
@@ -101,7 +102,9 @@ func newWindow() *window {
 	apply.SetPrimary(true)
 	reset := widgets.NewButton("Reset", w.reset)
 	reset.SetName("page/reset")
-	w.bar = ui.Row(reset, apply)
+	try := widgets.NewButton("Try", func() { w.trying = true; w.applyHeld("") })
+	try.SetName("page/try")
+	w.bar = ui.Row(reset, try, apply)
 	w.bar.SetGap(2)
 	w.bar.SetJustify(ui.JustifyEnd)
 	w.bar.SetHidden(true)
@@ -576,6 +579,8 @@ func (w *window) applyHeld(only string) {
 		}
 	}
 	area := w.shown.ID
+	try := w.trying && len(parts) == 1 // one change is tried at a time
+	w.trying = false
 	var one func(int)
 	one = func(i int) {
 		if i == len(parts) {
@@ -583,7 +588,7 @@ func (w *window) applyHeld(only string) {
 			return
 		}
 		p := parts[i]
-		request := settings.Request{Area: area, Section: p.s.ID, Key: p.r.Key, Values: p.values}
+		request := settings.Request{Area: area, Section: p.s.ID, Key: p.r.Key, Values: p.values, Try: try}
 		w.apply(request, p.s.Title, false, func(err error) bool {
 			if err != nil {
 				if f := w.forms[p.key]; f != nil {
@@ -755,6 +760,10 @@ func (w *window) settle(pending *engine.Pending) {
 	if pending == nil || w.waiting {
 		return
 	}
+	if pending.Trial {
+		w.settleTrial(pending)
+		return
+	}
 	w.waiting = true
 	left := func() int { return max(0, int(time.Until(pending.Until).Round(time.Second).Seconds())) }
 	text := func() string {
@@ -892,4 +901,30 @@ func (w *window) askPassword(ctx context.Context, question string) ([]byte, bool
 		w.app.Do(dialog.Close)
 		return nil, false
 	}
+}
+
+// settleTrial asks what becomes of a change tried for now: kept, undone, or left to go
+// back when the session ends.
+func (w *window) settleTrial(pending *engine.Pending) {
+	w.waiting = true
+	text := pending.Title + "\n\nThis is tried for now: it goes back when the session ends, unless you keep it."
+	widgets.Confirm(w.app, "Trying a change", text, []string{"Undo", "Later", "Keep"}, func(i int) {
+		w.waiting = false
+		work := w.service.Keep
+		switch i {
+		case 0:
+			work = func(ctx context.Context) error { return w.service.Undo(ctx, pending.ID, true) }
+		case 1:
+			return
+		}
+		w.background(func(ctx context.Context) func() {
+			err := work(ctx)
+			return func() {
+				if err != nil {
+					widgets.Alert(w.app, "Settings", sentence(err.Error()), nil)
+				}
+				w.refresh()
+			}
+		})
+	}, widgets.PrimaryButton(2))
 }
