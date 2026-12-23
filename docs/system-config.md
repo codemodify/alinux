@@ -70,6 +70,15 @@ system-config import setup.json
   "Needs a look" marks what does. Its errors, its whole log since the start, and each
   service's log are a click away. Showing a log changes nothing and is never recorded;
   an administrator needs no password for it.
+- **Networks.** A Wi-Fi network the machine knows is public or not: on a public one
+  the firewall lets nothing in, ports opened and remote shells included. Networks with
+  no password are public until said otherwise; cables never are. One paid by the
+  amount is marked by /run/system-config/metered, for programs that download by
+  themselves. The hotspot shares the other connection over the Wi-Fi, while it is on.
+- **Formats.** Dates, numbers and money as a country writes them, apart from the
+  desktop's language, from the next login.
+- **Clean-up.** The Disks page says what downloaded packages, old logs, crash reports,
+  the Trash and the small pictures of files take, and cleans each when asked.
 
 ## How it is built
 
@@ -133,4 +142,4 @@ devices for two minutes and lists them under Nearby, to pair in place.
 
 ## Not there yet
 
-Printers that need a driver, a recovery key for the encrypted disk, company cable networks (wired 802.1X), a Wi-Fi hotspot, a screen reader, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
+Printers that need a driver, a recovery key for the encrypted disk, company cable networks (wired 802.1X), a screen reader, privacy by permission (which apps may use the microphone, camera or files), and operating systems other than Linux.
