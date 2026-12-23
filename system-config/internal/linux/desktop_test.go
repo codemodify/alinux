@@ -73,6 +73,9 @@ func TestScreensKeepTogether(t *testing.T) {
 	if v := sections[0].Records[1].Values; v["place"] != "left:DP-2" && v["place"] != "right:eDP-1" {
 		t.Fatal(v)
 	}
+	if r := sections[0].Records[0]; !sections[0].Pick || r.Values["kind"] != "Built in" || len(r.Options["mode"]) == 0 || len(r.Options["scale"]) == 0 {
+		t.Fatal(r)
+	}
 	// A bigger first screen pushes both others.
 	set("eDP-1", Values{"mode": "3840x2160@60.00"})
 	if d.all[1].X-d.all[0].X != 3840 || d.all[2].X-d.all[1].X != 1920 {
@@ -279,5 +282,14 @@ func TestKeyboard(t *testing.T) {
 	}
 	if err := Check(keys.Fields, Values{"try": "typed"}, false); err == nil {
 		t.Fatal("the test area was taken as a setting")
+	}
+}
+
+func TestScreenSocket(t *testing.T) {
+	for name, want := range map[string][2]string{"eDP-1": {"Built in", ""}, "HDMI-A-1": {"Plugged in", "HDMI"}, "DP-2": {"Plugged in", "DisplayPort"},
+		"Virtual-1": {"Of this virtual machine", ""}} {
+		if kind, connection := socket(name); kind != want[0] || connection != want[1] {
+			t.Errorf("%s: %s, %s", name, kind, connection)
+		}
 	}
 }

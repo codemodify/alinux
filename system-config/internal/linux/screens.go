@@ -33,13 +33,15 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Section{ID: "screens", Title: "Screens", List: true, KeepWithin: screenKeepWithin, Fields: []Field{
+	s := Section{ID: "screens", Title: "Screens", List: true, Pick: true, None: "No screen found.", KeepWithin: screenKeepWithin, Fields: []Field{
+		{ID: "kind", Title: "Kind", Kind: Text, ReadOnly: true},
+		{ID: "connection", Title: "Connection", Kind: Text, ReadOnly: true},
 		{ID: "on", Title: "On", Kind: Switch},
 		{ID: "mode", Title: "Resolution", Kind: Choice, Required: true},
 		{ID: "scale", Title: "Size of text and windows", Kind: Choice, Required: true},
 		{ID: "rotation", Title: "Rotation", Kind: Choice, Required: true, Options: rotations},
 	}}
-	modes, sizes, places := &s.Fields[1], &s.Fields[2], []Option{{Value: "", Title: "By itself"}}
+	modes, sizes, places := &s.Fields[3], &s.Fields[4], []Option{{Value: "", Title: "By itself"}}
 	for _, one := range all {
 		for _, m := range one.Modes {
 			addOption(&modes.Options, m, modeTitle(m))
@@ -66,14 +68,48 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 		if one.Model != "" {
 			title = one.Model + " (" + one.Name + ")"
 		}
-		v := Values{"on": SwitchValue(one.On), "mode": one.Mode, "scale": percent(steps(one.Scale)), "rotation": strconv.Itoa(one.Rotation)}
+		kind, connection := socket(one.Name)
+		v := Values{"kind": kind, "connection": connection, "on": SwitchValue(one.On), "mode": one.Mode, "scale": percent(steps(one.Scale)), "rotation": strconv.Itoa(one.Rotation)}
 		if len(all) > 1 {
 			v["place"] = place(one, all)
 		}
-		s.Records = append(s.Records, Record{Key: one.Name, Title: title, Values: v})
+		// Its own resolutions, and the sizes that fit the one it shows.
+		var ownModes, ownSizes []Option
+		for _, m := range one.Modes {
+			addOption(&ownModes, m, modeTitle(m))
+		}
+		addOption(&ownModes, one.Mode, modeTitle(one.Mode))
+		for _, n := range scales(one.Mode) {
+			addOption(&ownSizes, percent(n), percent(n)+"%")
+		}
+		addOption(&ownSizes, v["scale"], v["scale"]+"%")
+		r := Record{Key: one.Name, Title: title, Values: v, Options: map[string][]Option{"mode": ownModes, "scale": ownSizes}}
+		if connection == "" {
+			r.Lacks = append(r.Lacks, "connection")
+		}
+		s.Records = append(s.Records, r)
 	}
 	lock, err := p.idle()
 	return []Section{s, lock}, err
+}
+
+// socket tells from a screen's socket whether it is the machine's own, and how it is
+// connected.
+func socket(name string) (kind, connection string) {
+	kind = "Plugged in"
+	prefix, _, _ := strings.Cut(name, "-")
+	switch prefix {
+	case "eDP", "LVDS", "DSI":
+		kind = "Built in"
+	case "Virtual", "VGA":
+	}
+	connection = map[string]string{"HDMI": "HDMI", "DP": "DisplayPort", "DVI": "DVI", "VGA": "VGA", "USB": "USB",
+		"eDP": "", "LVDS": "", "DSI": "", "Virtual": "Virtual machine"}[prefix]
+	if prefix == "Virtual" {
+		kind = "Of this virtual machine"
+		connection = ""
+	}
+	return kind, connection
 }
 
 func addOption(all *[]Option, value, title string) {
