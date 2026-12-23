@@ -82,7 +82,8 @@ var Layout = []Group{
 		{ID: "language", Title: "Languages", Help: "The desktop's language, and the languages to type in. The system itself stays in English", From: []From{all("speech"), only("input", "languages"), all("language")}, Related: []string{"keyboard", "time"}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{
-		{ID: "permissions", Title: "Permissions", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{only("apps", "access")}, Was: []string{"apps"}, Related: []string{"install", "defaults"}},
+		{ID: "permissions", Title: "Permissions", Help: "Each app runs in a place of its own, and reaches only what you allow", From: []From{only("apps", "access")}, Was: []string{"apps"}, Related: []string{"privacy", "install", "defaults"}},
+		{ID: "privacy", Title: "Privacy", Help: "Which apps may use the microphone, the camera and your folders", From: []From{only("apps", "privacy-microphone"), only("apps", "privacy-camera"), only("apps", "privacy-files"), only("apps", "privacy-location")}, Related: []string{"permissions", "sound"}},
 		{ID: "install", Title: "Install", Help: "Apps from Arch, each in a sandbox of its own; App Katalog has more", From: []From{only("apps", "install")}, Related: []string{"permissions", "updates"}},
 		{ID: "defaults", Title: "Default", Help: "The apps that open links and files of each kind", From: []From{all("defaults")}, Related: []string{"install"}},
 		{ID: "login", Title: "Run at Login", Help: "The apps that start with the desktop", From: []From{all("login")}, Related: []string{"services"}},

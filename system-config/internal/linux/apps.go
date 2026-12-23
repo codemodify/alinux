@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -25,6 +26,7 @@ var access = []struct{ word, title, start string }{
 	{"screen", "May use the screen", On}, {"graphics", "May use graphics acceleration", On},
 	{"internet", "May use the internet", On}, {"local", "May use the local network", On},
 	{"sound", "May play sound", On}, {"microphone", "May use the microphone", On},
+	{"camera", "May use the camera", ""},
 	{"notifications", "May show notifications", ""},
 	{"downloads", "May use the Downloads folder", On}, {"documents", "May use the Documents folder", ""},
 	{"pictures", "May use the Pictures folder", ""}, {"music", "May use the Music folder", ""}, {"videos", "May use the Videos folder", ""},
@@ -66,6 +68,7 @@ var grants = []struct{ field, name, title, help string }{
 	{"screen", "wayland", "Screen", ""},
 	{"sound", "audio", "Sound", "Playing sound"},
 	{"microphone", "microphone", "Microphone", "Recording, of the microphone and of what other apps play"},
+	{"camera", "camera", "Camera", "Pictures and video from the cameras"},
 	{"graphics", "gpu", "Graphics acceleration", ""},
 	{"notifications", "notifications", "Notifications", ""},
 }
@@ -161,7 +164,38 @@ func (p apps) Read(ctx context.Context) ([]Section, error) {
 	if len(install.Records) > 1 {
 		install.Actions = append(install.Actions, Action{ID: "update", Title: "Update all", Long: true})
 	}
-	return []Section{access, install}, nil
+	return append([]Section{access, install}, privacy(access.Records)...), nil
+}
+
+// privacy is the same access by what is reached: which apps may use the microphone, the
+// camera and your folders, as Windows and macOS show it.
+func privacy(sandboxes []Record) []Section {
+	note := "Apps outside a sandbox, the system's own as Terminal and Files, reach all you can"
+	var out []Section
+	for _, kind := range []struct{ field, title, none string }{
+		{"microphone", "Microphone", "No app in a sandbox yet."},
+		{"camera", "Camera", "No app in a sandbox yet."},
+	} {
+		s := Section{ID: "privacy-" + kind.field, Title: kind.title, Help: note, List: true, Each: true, None: kind.none,
+			Fields: []Field{{ID: "allowed", Title: "May use it", Kind: Switch}, {ID: "running", Title: "Running", Kind: Switch, ReadOnly: true}}}
+		for _, r := range sandboxes {
+			s.Records = append(s.Records, Record{Key: r.Key, Title: r.Title, Values: Values{"allowed": r.Values[kind.field], "running": r.Values["running"]}})
+		}
+		out = append(out, s)
+	}
+	files := Section{ID: "privacy-files", Title: "Your folders", Help: note, List: true, None: "No app in a sandbox yet.",
+		Fields: []Field{{ID: "folders", Title: "Folders", Kind: Text, ReadOnly: true}, {ID: "running", Title: "Running", Kind: Switch, ReadOnly: true}}}
+	for _, r := range sandboxes {
+		folders := r.Values["folders"]
+		if folders == "" {
+			folders = "None"
+		}
+		files.Records = append(files.Records, Record{Key: r.Key, Title: r.Title, Values: Values{"folders": folders, "running": r.Values["running"]},
+			Actions: slices.DeleteFunc(slices.Clone(r.Actions), func(a Action) bool { return a.ID != "share" && a.ID != "unshare" })})
+	}
+	location := Section{ID: "privacy-location", Title: "Location", List: true,
+		None: "No app can know where this machine is: it has no location service."}
+	return append(out, files, location)
 }
 
 type sandboxStatus struct {
@@ -259,6 +293,17 @@ func (p apps) Apply(ctx context.Context, c Change) (*Request, error) {
 		return &Request{Area: "apps", Section: "access", Key: c.Key, Action: "unshare", Values: Values{"folder": folder}}, run(args...)
 	case "unshare":
 		return nil, run("revoke", c.Key, "folder", folder)
+	}
+	if kind, ok := strings.CutPrefix(c.Section, "privacy-"); ok && c.Action == "" {
+		i := slices.IndexFunc(grants, func(g struct{ field, name, title, help string }) bool { return g.field == kind })
+		if i < 0 || !c.Changed("allowed") {
+			return nil, wrongRequest(c)
+		}
+		change := "revoke"
+		if c.Values["allowed"] == On {
+			change = "grant"
+		}
+		return nil, run(change, c.Key, grants[i].name)
 	}
 	if c.Changed("network") {
 		if err := run("network", c.Key, c.Values["network"]); err != nil {

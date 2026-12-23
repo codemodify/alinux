@@ -146,3 +146,42 @@ func TestTypingHelp(t *testing.T) {
 		t.Errorf("read back as %v", v)
 	}
 }
+
+func TestPrivacy(t *testing.T) {
+	status := `{"name":"web","app":{"title":"The Web"},"permissions":{"network":"internet","microphone":true,"folders":[{"source":"/home/me/Downloads","target":"/home/sandbox/Downloads","write":true}]}}`
+	answers := map[string]string{"system-sandbox list": "web abc\n", "system-sandbox status web": status + "\nNo running managed processes.\n"}
+	h, calls := host(t, nil, answers)
+	p := apps{h}
+	sections, err := p.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	area := Area{Sections: sections}
+	mic, _ := area.Section("privacy-microphone")
+	camera, _ := area.Section("privacy-camera")
+	files, _ := area.Section("privacy-files")
+	if len(mic.Records) != 1 || mic.Records[0].Values["allowed"] != On || camera.Records[0].Values["allowed"] != Off {
+		t.Fatal(mic, camera)
+	}
+	if v := files.Records[0].Values["folders"]; v != "/home/me/Downloads" {
+		t.Error("folders:", v)
+	}
+	if _, ok := files.Action("web", "share"); !ok {
+		t.Error("no folder can be shared from Privacy")
+	}
+	if err := apply(t, p, Request{Section: "privacy-camera", Key: "web", Values: Values{"allowed": On, "running": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "privacy-microphone", Key: "web", Values: Values{"allowed": Off, "running": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"grant web camera", "revoke web microphone"} {
+		if !slices.Contains(*calls, "system-sandbox --yes "+want) {
+			t.Error(want, *calls)
+		}
+	}
+	answers["system-sandbox status web"] = status + "\nsystem-sandbox-web.service\n"
+	if apply(t, p, Request{Section: "privacy-camera", Key: "web", Values: Values{"allowed": Off, "running": On}}) == nil {
+		t.Error("changed the access of running apps")
+	}
+}
