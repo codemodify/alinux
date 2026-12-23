@@ -26,6 +26,9 @@ func Machine(h *Host) []settings.Part {
 	if hasProgram(diskTool) {
 		parts = append(parts, encryption{h}, updates{h})
 	}
+	if hasProgram(fwupdTool) {
+		parts = append(parts, firmware{h})
+	}
 	return parts
 }
 
