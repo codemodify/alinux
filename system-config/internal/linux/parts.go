@@ -53,6 +53,9 @@ func User(h *Host) []settings.Part {
 			parts = append(parts, showing{h, d})
 		}
 	}
+	if hasProgram("clinux-lock") {
+		parts = append(parts, signin{h: h, state: userState(), finger: hasProgram("fprintd-list")})
+	}
 	if hasProgram(opener) {
 		parts = append(parts, defaults{h})
 	}
@@ -87,4 +90,13 @@ func userData() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".local", "share")
+}
+
+// userState is the folder of what the user's programs keep, XDG_STATE_HOME.
+func userState() string {
+	if c := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(c) {
+		return c
+	}
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "state")
 }

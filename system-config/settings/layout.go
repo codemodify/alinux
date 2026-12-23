@@ -83,6 +83,7 @@ var Layout = []Group{
 		{ID: "applets", Title: "Panel add-ons", Help: "Programs that show something on the panel, drawn as the desktop draws its own", From: []From{all("applets")}, Related: []string{"notifications", "permissions"}},
 		{ID: "widgets", Title: "Widgets", Help: "What shows besides the panel: on the desktop, on the lock screen, and on the board at the side", From: []From{all("widgets")}, Related: []string{"panel", "applets"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},
+		{ID: "signin", Title: "Sign-in options", Help: "A PIN and fingers, to unlock the screen", From: []From{all("signin")}, Related: []string{"lock", "users"}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}, Related: []string{"power", "users"}},
 		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, less motion, colour filters, sticky, slow and bounce keys, and mono sound", From: []From{all("accessibility"), only("look", "colours"), only("input", "typing"), only("sound", "hearing")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},
 		{ID: "language", Title: "Languages", Help: "The desktop's language, and the languages to type in. The system itself stays in English", From: []From{all("speech"), only("input", "languages"), all("language")}, Related: []string{"keyboard", "time"}},
