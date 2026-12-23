@@ -260,3 +260,32 @@ func TestCleanup(t *testing.T) {
 		t.Error("the Trash is not emptied as it should be")
 	}
 }
+
+// A machine with Secure Boot off, a TPM 2.0, no encryption, a firewall on and one
+// person signed in by itself.
+func TestSecurity(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		secureBootVar:                    "\x06\x00\x00\x00\x00",
+		setupModeVar:                     "\x06\x00\x00\x00\x01",
+		tpmDevice + "/tpm_version_major": "2\n",
+		automaticFile:                    "ann\n",
+		loginProgram:                     "",
+	}, map[string]string{diskTool + " disk status --json": `{"encrypted":false}`})
+	sections, err := deviceSecurity{h}.Read(ctx)
+	if err != nil || len(sections) != 1 {
+		t.Fatal(sections, err)
+	}
+	v := sections[0].Records[0].Values
+	for field, want := range map[string]string{
+		"summary":  "3 things could protect it better",
+		"boot":     "Weaker: Secure Boot is off, and the firmware waits for keys: Disk encryption can enrol them",
+		"tpm":      "Version 2.0",
+		"disk":     "Weaker: Not encrypted: anyone who takes the disk can read it. It is chosen when installing",
+		"firewall": "On",
+		"signin":   "Weaker: ann is signed in by itself after each start, with no password",
+	} {
+		if v[field] != want {
+			t.Errorf("%s: %q, want %q", field, v[field], want)
+		}
+	}
+}

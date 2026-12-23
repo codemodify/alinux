@@ -53,7 +53,7 @@ func except(area string, sections ...string) From { return From{Area: area, Exce
 var Layout = []Group{
 	{ID: "hardware", Title: "This Machine", Pages: []Page{
 		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}, Related: []string{"health", "updates", "users"}},
-		{ID: "health", Title: "Health", Help: "How it is doing: failures, room on the disk, errors, the battery's wear, warmth", From: []From{all("health")}, Related: []string{"services", "disks", "power", "updates"}},
+		{ID: "health", Title: "Health", Help: "How it is doing: failures, room on the disk, errors, the battery's wear, warmth, and what protects it", From: []From{all("health"), all("security")}, Related: []string{"services", "disks", "power", "updates", "encryption", "firewall"}},
 		{ID: "keyboard", Title: "Keyboard", Help: "The keyboards plugged in, their model, Num Lock and key repeat", From: []From{only("peripherals", "keyboards"), only("input", "keys")}, Related: []string{"shortcuts", "language", "accessibility"}},
 		{ID: "mouse", Title: "Mouse", Help: "Each mouse: speed, scrolling, left-handed", From: []From{only("peripherals", "mice")}, Was: []string{"input", "peripherals"}, Related: []string{"cursor", "touchpad"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Each touchpad: tapping, scrolling, off while typing", From: []From{only("peripherals", "touchpads")}, Devices: true, Related: []string{"mouse", "cursor"}},
