@@ -90,8 +90,15 @@ func (p printers) Read(ctx context.Context) ([]Section, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := Section{ID: "printers", Title: "Printers", List: true, Fields: []Field{
-		fact("state", "State"), fact("jobs", "Waiting to print"), fact("address", "Address")},
+	s := Section{ID: "printers", Title: "Printers", List: true, Pick: true, None: "No printers are set up. Search for them, or add one by its address.", Fields: []Field{
+		fact("state", "State"), fact("jobs", "Waiting to print"), fact("model", "Make and model"), fact("address", "Address"),
+		{ID: "name", Title: "Name", Kind: Text, Required: true},
+		{ID: "location", Title: "Where it is", Help: "As the kitchen, or the second floor", Kind: Text},
+		{ID: "usual", Title: "The usual one", Help: "What apps print on unless another is chosen", Kind: Switch},
+		{ID: "accepting", Title: "Takes new jobs", Kind: Switch},
+		{ID: "paused", Title: "Paused", Help: "Jobs wait, to print when it goes on", Kind: Switch},
+		{ID: "shared", Title: "Shared with other computers", Help: "On this network, when the firewall lets them", Kind: Switch},
+	},
 		Actions: []Action{
 			{ID: "search", Title: "Search for printers", Help: "Takes 10 seconds"},
 			{ID: "add", Title: "Add by address", Fields: []Field{
@@ -100,17 +107,16 @@ func (p printers) Read(ctx context.Context) ([]Section, error) {
 	have := map[string]bool{}
 	for _, one := range all {
 		have[one.address] = true
-		r := Record{Key: one.name, Title: one.title, Values: Values{"state": one.state, "jobs": "", "address": one.address}}
+		about := p.options(ctx, one.name)
+		r := Record{Key: one.name, Title: one.title, Values: Values{"state": one.state, "jobs": "", "address": one.address,
+			"model": about["printer-make-and-model"], "name": one.title, "location": about["printer-location"],
+			"usual": SwitchValue(one.name == usual), "accepting": SwitchValue(about["printer-is-accepting-jobs"] != "false"),
+			"paused": SwitchValue(one.state == "stopped"), "shared": SwitchValue(about["printer-is-shared"] == "true")}}
 		if one.reason != "" {
 			r.Values["state"] += ": " + one.reason
 		}
 		if one.name == usual {
 			r.Values["state"] += ", the usual one"
-		} else {
-			r.Actions = append(r.Actions, Action{ID: "default", Title: "Use as the usual one"})
-		}
-		if one.state == "stopped" {
-			r.Actions = append(r.Actions, Action{ID: "resume", Title: "Print again"})
 		}
 		if n := jobs[one.name]; n > 0 {
 			r.Values["jobs"] = strconv.Itoa(n)
@@ -138,6 +144,98 @@ func (p printers) Read(ctx context.Context) ([]Section, error) {
 	return append(out, Section{ID: "network", Title: "On the network", Export: true, Fields: []Field{{ID: "find", Title: "Find printers on this network",
 		Help: "Listens to what devices nearby say about themselves, and lets the firewall pass that. Not needed for USB", Kind: Switch}},
 		Records: single(Values{"find": SwitchValue(rules.Discovery)})}), nil
+}
+
+// options are what CUPS keeps of a printer, by lpoptions: name=value, or
+// name='a value', or a name alone for an empty one.
+func (p printers) options(ctx context.Context, name string) map[string]string {
+	out, err := p.h.Run(ctx, "", "lpoptions", "-p", name)
+	if err != nil {
+		return map[string]string{}
+	}
+	return lpoptions(out)
+}
+
+func lpoptions(out string) map[string]string {
+	all := map[string]string{}
+	var key, value strings.Builder
+	inValue, quote := false, rune(0)
+	end := func() {
+		if key.Len() > 0 {
+			all[key.String()] = value.String()
+		}
+		key.Reset()
+		value.Reset()
+		inValue = false
+	}
+	escaped := false
+	for _, r := range strings.TrimSpace(out) {
+		switch {
+		case escaped:
+			value.WriteRune(r)
+			escaped = false
+		case r == '\\':
+			escaped = true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				value.WriteRune(r)
+			}
+		case inValue && (r == '\'' || r == '"'):
+			quote = r
+		case r == ' ':
+			end()
+		case r == '=' && !inValue:
+			inValue = true
+		case inValue:
+			value.WriteRune(r)
+		default:
+			key.WriteRune(r)
+		}
+	}
+	end()
+	return all
+}
+
+// change sets what a person may set of a printer.
+func (p printers) change(ctx context.Context, c Change) error {
+	run := func(name string, args ...string) error {
+		_, err := p.h.Run(ctx, "", name, args...)
+		return err
+	}
+	if c.Changed("usual") {
+		if c.Values["usual"] != On {
+			return Errorf("usual", "make another printer the usual one instead")
+		}
+		if err := run("lpadmin", "-d", c.Key); err != nil {
+			return err
+		}
+	}
+	var set []string
+	if c.Changed("name") {
+		set = append(set, "-D", c.Values["name"])
+	}
+	if c.Changed("location") {
+		set = append(set, "-L", c.Values["location"])
+	}
+	if c.Changed("shared") {
+		set = append(set, "-o", "printer-is-shared="+map[string]string{On: "true", Off: "false"}[c.Values["shared"]])
+	}
+	if len(set) > 0 {
+		if err := run("lpadmin", append([]string{"-p", c.Key}, set...)...); err != nil {
+			return err
+		}
+	}
+	if c.Changed("accepting") {
+		if err := run(map[string]string{On: "cupsaccept", Off: "cupsreject"}[c.Values["accepting"]], c.Key); err != nil {
+			return err
+		}
+	}
+	if c.Changed("paused") {
+		return run(map[string]string{On: "cupsdisable", Off: "cupsenable"}[c.Values["paused"]], c.Key)
+	}
+	return nil
 }
 
 var notInName = regexp.MustCompile(`[^A-Za-z0-9]+`)
@@ -282,6 +380,8 @@ func (p printers) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, wrongRequest(c)
 	}
 	switch c.Action {
+	case "":
+		return nil, p.change(ctx, c)
 	case "default":
 		if err = run("lpadmin", "-d", c.Key); err != nil || usual == "" {
 			return nil, err

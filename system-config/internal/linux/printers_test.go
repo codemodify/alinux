@@ -46,8 +46,19 @@ func TestPrinters(t *testing.T) {
 	}
 	answers[ask] = lpstat("disabled since Mon 14 Dec 2026 -\n\treason unknown")
 	r = read()["printers"].Records
-	if r[0].Values["state"] != "stopped, the usual one" || !slices.ContainsFunc(r[0].Actions, func(a Action) bool { return a.ID == "resume" }) {
+	answers["lpoptions -p Kitchen"] = `copies=1 device-uri=ipps://x printer-info='Kitchen Printer (test)' printer-is-accepting-jobs=true printer-is-shared=false printer-location printer-make-and-model='Example Printer\'s Model'`
+	r = read()["printers"].Records
+	if v := r[0].Values; v["state"] != "stopped, the usual one" || v["paused"] != On || v["usual"] != On || v["model"] != "Example Printer's Model" || v["shared"] != Off || v["accepting"] != On {
 		t.Fatal(r)
+	}
+	if err := apply(t, p, Request{Section: "printers", Key: "Kitchen", Values: Values{"paused": Off, "location": "Kitchen", "shared": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "cupsenable Kitchen") || !slices.Contains(*calls, "lpadmin -p Kitchen -L Kitchen -o printer-is-shared=true") {
+		t.Fatalf("%q", *calls)
+	}
+	if err := apply(t, p, Request{Section: "printers", Key: "Kitchen", Values: Values{"usual": Off}}); err == nil {
+		t.Fatal("the usual printer was turned off with none instead")
 	}
 	// A printer that is there already is not offered again.
 	if err := apply(t, p, Request{Section: "printers", Action: "search"}); err != nil {
