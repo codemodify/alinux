@@ -119,6 +119,9 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		all = append(all, s)
 	}
 	if f, ok := p.d.(framer); ok && p.d != nil {
+		if s, has := p.everything(ctx, f); has && p.style {
+			all = append(all, s)
+		}
 		if s, has := p.frames(ctx, f); has {
 			all = append(all, s)
 		}
@@ -418,6 +421,9 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section == "frames" {
 		return nil, p.applyFrames(ctx, c)
 	}
+	if c.Section == "everything" {
+		return nil, p.applyEverything(ctx, c)
+	}
 	if c.Section == "colours" {
 		if p.d == nil || !p.d.draws() {
 			return nil, wrongRequest(c)
@@ -459,7 +465,28 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, err
 	}
 	four := p.h.read(p.gtkFile("4.0"))
-	return nil, p.h.write(p.gtkFile("4.0"), withValues(four, values[:1]), 0o644)
+	if err := p.h.write(p.gtkFile("4.0"), withValues(four, values[:1]), 0o644); err != nil {
+		return nil, err
+	}
+	return nil, p.followStyle(ctx, c.Values["style"] == "dark", c.Replace)
+}
+
+// followStyle frames windows in the dark or light sibling of their look, as goframework
+// programs show theirs.
+func (p look) followStyle(ctx context.Context, dark, replace bool) error {
+	f, ok := p.d.(framer)
+	saved, _ := p.h.wanted()
+	if !ok || p.d == nil || saved.Frames == nil || saved.Frames.Look == "" {
+		return nil
+	}
+	looks, err := f.looks(ctx)
+	if err != nil {
+		return nil
+	}
+	if next := sibling(looks, saved.Frames.Look, dark); next != saved.Frames.Look {
+		return p.h.want(ctx, p.d, replace, wanted{Frames: &frames{Look: next}})
+	}
+	return nil
 }
 
 // accents are the colours apps may draw what is chosen and pressed in.

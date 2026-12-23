@@ -72,7 +72,7 @@ var Layout = []Group{
 	}},
 	{ID: "desktop", Title: "Desktop", Pages: []Page{
 		{ID: "experience", Title: "Experience", Help: "The desktop as one you know, in one choice", From: []From{all("experience")}, Related: []string{"panel", "theme", "shortcuts"}},
-		{ID: "theme", Title: "Theme", Help: "Dark or light windows, and the accent colour", From: []From{only("look", "style"), only("look", "accent")}, Was: []string{"look"}, Related: []string{"wallpaper", "fonts", "accessibility"}},
+		{ID: "theme", Title: "Theme", Help: "One look for everything, dark or light, and the accent colour", From: []From{only("look", "everything"), only("look", "style"), only("look", "accent"), only("look", "frames")}, Was: []string{"look"}, Related: []string{"wallpaper", "fonts", "accessibility"}},
 		{ID: "cursor", Title: "Pointer", Help: "The size of the mouse pointer", From: []From{only("input", "cursor")}, Related: []string{"mouse", "accessibility"}},
 		{ID: "fonts", Title: "Fonts", Help: "Size of text, and its faces", From: []From{only("look", "fonts")}, Related: []string{"theme", "accessibility", "monitors"}},
 		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}, Related: []string{"theme", "lock"}},
