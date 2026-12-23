@@ -65,7 +65,7 @@ var Layout = []Group{
 		{ID: "vpn", Title: "VPN", Help: "Connections to private networks through the internet: WireGuard and OpenVPN", From: []From{all("vpn")}, Related: []string{"network", "firewall"}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}, Devices: true, Related: []string{"sound", "devices"}},
 		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{except("sound", "hearing")}, Related: []string{"bluetooth", "notifications"}},
-		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}, Related: []string{"encryption", "devices"}},
+		{ID: "disks", Title: "Disks", Help: "Space, USB drives, and making room", From: []From{all("disks"), all("cleanup"), all("space")}, Related: []string{"encryption", "devices"}},
 		{ID: "devices", Title: "USB and devices", Help: "What is plugged in, and settings kept for each device", From: []From{only("hardware", "usb"), all("devices")}, Related: []string{"printers", "disks", "bluetooth"}},
 		{ID: "printers", Title: "Printers", Help: "Printers on the network and on USB", From: []From{all("printers")}, Related: []string{"devices", "network"}},
 		{ID: "power", Title: "Power", Help: "Battery, sleep, restart, hibernation", From: []From{except("power", "screen")}, Related: []string{"monitors", "lock"}},

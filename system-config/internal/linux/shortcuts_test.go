@@ -227,3 +227,36 @@ func TestHealth(t *testing.T) {
 		t.Error(last)
 	}
 }
+
+func TestCleanup(t *testing.T) {
+	h, calls := host(t, map[string]string{
+		"var/cache/pacman/pkg/a-1.pkg.tar.zst": strings.Repeat("x", 3000),
+		"var/log/journal/m/system.journal":     strings.Repeat("x", 2048),
+	}, nil)
+	p := cleanup{h}
+	sections, _ := p.Read(ctx)
+	packages, _ := sections[0].Record("packages")
+	crashes, _ := sections[0].Record("crashes")
+	if packages.Values["size"] != "2.9 KiB" || len(packages.Actions) != 1 || len(crashes.Actions) != 0 {
+		t.Fatal(sections[0].Records)
+	}
+	if err := apply(t, p, Request{Section: "machine", Key: "packages", Action: "clean"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.exists("var/cache/pacman/pkg/a-1.pkg.tar.zst") || !h.exists("var/cache/pacman/pkg") {
+		t.Error("the cache is not emptied, or is gone")
+	}
+	if err := apply(t, p, Request{Section: "machine", Key: "journal", Action: "clean"}); err != nil || (*calls)[len(*calls)-1] != "journalctl --vacuum-size=100M" {
+		t.Error(err, *calls)
+	}
+
+	h.write("home/a/.local/share/Trash/files/old.txt", "gone", 0o644)
+	h.write("home/a/.local/share/Trash/info/old.txt.trashinfo", "[Trash Info]", 0o644)
+	yours := space{h: h, data: "/home/a/.local/share", home: "/home/a"}
+	if err := apply(t, yours, Request{Section: "yours", Key: "trash", Action: "clean"}); err != nil {
+		t.Fatal(err)
+	}
+	if h.exists("home/a/.local/share/Trash/files/old.txt") || !h.exists("home/a/.local/share/Trash/files") {
+		t.Error("the Trash is not emptied as it should be")
+	}
+}
