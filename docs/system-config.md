@@ -61,6 +61,15 @@ system-config import setup.json
   colours turned round, or for each kind of colour blindness), sticky, slow and bounce
   keys, and mono sound. The colour filter and the keys are the desktop's (clinux); mono
   sound is WirePlumber's, saved for the next login.
+- **Privacy.** Which apps may use the microphone, the camera and your folders, each
+  kind of access with its apps; the camera is access of its own, off until it is
+  granted. Apps outside a sandbox reach all you can. clinux's panel shows when an app
+  uses the microphone or a camera.
+- **Health.** The machine at a glance: services stopped by a failure, room on the disk,
+  errors since the start, the battery's wear, warmth, memory, and how long it has run;
+  "Needs a look" marks what does. Its errors, its whole log since the start, and each
+  service's log are a click away. Showing a log changes nothing and is never recorded;
+  an administrator needs no password for it.
 
 ## How it is built
 
