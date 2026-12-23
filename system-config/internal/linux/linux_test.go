@@ -1406,6 +1406,12 @@ func TestDock(t *testing.T) {
 	if dp := p.prefs(); dp.Edge != "bottom" || dp.Hide != "never" || dp.Size != 64 || !slices.Equal(dp.Parts, []string{"trash"}) || dp.Off {
 		t.Fatal(dp)
 	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"spaces": "this"}}); err != nil || p.prefs().Spaces != "this" {
+		t.Fatal("only this workspace", err, p.prefs())
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"spaces": "some"}}); err == nil {
+		t.Fatal("some workspaces")
+	}
 	e := experience{h: h, config: "/home/a/.config"}
 	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "familiar"}}); err != nil {
 		t.Fatal(err)

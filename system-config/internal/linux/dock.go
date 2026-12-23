@@ -28,6 +28,7 @@ type dockPrefs struct {
 	Recent  int      `json:"recent,omitempty"`
 	Screens string   `json:"screens,omitempty"`
 	Labels  bool     `json:"labels,omitempty"`
+	Spaces  string   `json:"spaces,omitempty"`
 }
 
 var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"downloads", "Downloads"}, {"trash", "Trash"}}
@@ -60,6 +61,10 @@ func (p dock) Read(context.Context) ([]Section, error) {
 	if dp.Screens == "main" {
 		screens = "main"
 	}
+	spaces := "all"
+	if dp.Spaces == "this" {
+		spaces = "this"
+	}
 	recent := strconv.Itoa(dp.Recent)
 	switch {
 	case dp.Recent == 0:
@@ -82,8 +87,10 @@ func (p dock) Read(context.Context) ([]Section, error) {
 				Options: Titled("0", "None", "1", "One", "3", "Three", "5", "Five")},
 			{ID: "screens", Title: "Screens", Kind: Choice, Required: true,
 				Options: Titled("all", "On each, with its own windows", "main", "On the first, with every window")},
+			{ID: "spaces", Title: "Workspaces", Kind: Choice, Required: true,
+				Options: Titled("all", "Windows of every workspace", "this", "Only the workspace shown")},
 			{ID: "labels", Title: "Names beside the pictures", Help: "As a taskbar has them, on a dock at the bottom or the top", Kind: Switch},
-		}, Records: single(Values{"recent": recent, "screens": screens, "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
+		}, Records: single(Values{"recent": recent, "screens": screens, "spaces": spaces, "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -137,6 +144,16 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 				dp.Screens = "main"
 			default:
 				return nil, Errorf("screens", "on each screen, or the first")
+			}
+		}
+		if v, ok := c.Values["spaces"]; ok {
+			switch v {
+			case "all":
+				dp.Spaces = ""
+			case "this":
+				dp.Spaces = "this"
+			default:
+				return nil, Errorf("spaces", "every workspace, or the one shown")
 			}
 		}
 		if v, ok := c.Values["labels"]; ok {
