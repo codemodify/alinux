@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	. "github.com/codemodify/alinux/system-config/settings"
 	dbus "goframework.io/system-dbus"
@@ -798,7 +799,7 @@ func TestBluetoothPairing(t *testing.T) {
 		}, "Connect": func() {}}, Properties: map[string]dbus.Property{"Trusted": {Value: false, Writable: true}}})
 	var out strings.Builder
 	p := bluetooth{h}
-	if _, err := p.Apply(ctx, Change{Request: Request{Section: "devices", Key: "02:00:00:00:00:01", Action: "pair"}, Output: &out}); err != nil || !paired.Load() || !strings.Contains(out.String(), "000042") {
+	if _, err := p.Apply(ctx, Change{Request: Request{Section: "nearby", Key: "02:00:00:00:00:01", Action: "pair"}, Output: &out}); err != nil || !paired.Load() || !strings.Contains(out.String(), "000042") {
 		t.Fatal(err, out.String())
 	}
 }
@@ -1173,16 +1174,43 @@ func TestBluetoothDevices(t *testing.T) {
 	}
 	export(t, service, "/", dbus.Interface{Name: "org.freedesktop.DBus.ObjectManager", Methods: map[string]any{"GetManagedObjects": func() objects {
 		v := dbus.MakeVariant
-		return objects{adapter: {bluez + ".Adapter1": {"Powered": v(true), "Alias": v("desk"), "Discoverable": v(false), "Address": v("02:00:00:00:00:00")}},
+		mu.Lock()
+		defer mu.Unlock()
+		return objects{adapter: {bluez + ".Adapter1": {"Powered": v(true), "Alias": v("desk"), "Discoverable": v(false), "Address": v("02:00:00:00:00:00"), "Discovering": v(set["searching"] == true)}},
 			mouse: {bluez + ".Device1": {"Address": v("02:00:00:00:00:02"), "Alias": v("Mouse"), "Icon": v("input-mouse"), "Paired": v(true),
-				"Connected": v(true), "Trusted": v(true)}, bluez + ".Battery1": {"Percentage": v(byte(80))}}}
+				"Connected": v(true), "Trusted": v(true)}, bluez + ".Battery1": {"Percentage": v(byte(80))}},
+			"/b/p": {bluez + ".Device1": {"Address": v("02:00:00:00:00:03"), "Alias": v("Phone"), "Icon": v("phone"), "RSSI": v(int16(-58))}}}
 	}}})
-	export(t, service, adapter, dbus.Interface{Name: bluez + ".Adapter1", Properties: map[string]dbus.Property{"Alias": keep("adapter name", ""), "Discoverable": keep("visible", false)}})
+	searching := func(on bool) func() {
+		return func() { mu.Lock(); defer mu.Unlock(); set["searching"] = on }
+	}
+	export(t, service, adapter, dbus.Interface{Name: bluez + ".Adapter1", Properties: map[string]dbus.Property{"Alias": keep("adapter name", ""), "Discoverable": keep("visible", false)},
+		Methods: map[string]any{"SetDiscoveryFilter": func(map[string]dbus.Variant) {}, "StartDiscovery": searching(true), "StopDiscovery": searching(false)}})
 	export(t, service, mouse, dbus.Interface{Name: bluez + ".Device1", Properties: map[string]dbus.Property{"Alias": keep("name", ""), "Blocked": keep("blocked", false), "Trusted": keep("trusted", true)}})
 	p := bluetooth{h}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 2 {
+	if err != nil || len(sections) != 3 || len(sections[1].Records) != 1 {
 		t.Fatal(sections, err)
+	}
+	// Found and not paired: nearby, not among the machine's devices.
+	if phone := sections[2].Records[0]; sections[2].ID != "nearby" || phone.Values["kind"] != "Phone" || phone.Values["signal"] != "Strong" || phone.Actions[0].ID != "pair" {
+		t.Fatal(sections[2])
+	}
+	searchTime = 50 * time.Millisecond
+	defer func() { searchTime = 2 * time.Minute }()
+	if err = apply(t, p, Request{Section: "radio", Values: Values{"searching": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if sections, _ = p.Read(ctx); sections[0].Records[0].Values["searching"] != On {
+		t.Fatal("not searching", sections[0])
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if sections, _ = p.Read(ctx); sections[0].Records[0].Values["searching"] == Off {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the search did not stop by itself")
+		}
 	}
 	m := sections[1].Records[0]
 	if v := m.Values; v["kind"] != "Mouse" || v["battery"] != "80%" || v["state"] != "Connected" || v["connects"] != "itself" || m.Title != "Mouse · 80%" {
