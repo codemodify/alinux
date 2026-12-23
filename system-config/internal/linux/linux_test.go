@@ -9,8 +9,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -623,11 +623,33 @@ func TestServices(t *testing.T) {
 
 func TestPower(t *testing.T) {
 	h, calls := host(t, map[string]string{"sys/class/power_supply/BAT0/type": "Battery\n", "sys/class/power_supply/BAT0/capacity": "80\n", "sys/class/power_supply/BAT0/status": "Charging\n",
+		"sys/class/power_supply/BAT0/energy_full": "45000000", "sys/class/power_supply/BAT0/energy_full_design": "50000000", "sys/class/power_supply/BAT0/model_name": "5B10",
+		"sys/class/power_supply/BAT0/charge_control_end_threshold": "100", "sys/class/power_supply/BAT0/charge_control_start_threshold": "0",
+		"sys/class/power_supply/hidpp_battery_0/type": "Battery", "sys/class/power_supply/hidpp_battery_0/scope": "Device",
+		"sys/class/power_supply/hidpp_battery_0/model_name": "MX Mouse", "sys/class/power_supply/hidpp_battery_0/capacity_level": "Normal",
 		"sys/class/backlight/x/brightness": "500\n", "sys/class/backlight/x/max_brightness": "1000\n"}, nil)
 	p := power{h: h}
 	sections, _ := p.Read(ctx)
-	if len(sections) != 2 || sections[0].Records[0].Values["battery"] != "80%, charging" || sections[1].Records[0].Values["brightness"] != "50" {
+	if len(sections) != 4 || sections[3].Records[0].Values["brightness"] != "50" {
 		t.Fatal(sections)
+	}
+	own, mouse := sections[1].Records[0], sections[1].Records[1]
+	if own.Values["level"] != "80%" || own.Values["health"] != "90%" || own.Values["kind"] != "This machine" || mouse.Title != "MX Mouse" || mouse.Values["level"] != "Normal" {
+		t.Fatal(own, mouse)
+	}
+	if v := sections[2].Records[0].Values; v["on"] != Off || v["stop"] != "80" {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "protection", Values: Values{"on": On, "stop": "60", "start": "70"}}); err == nil {
+		t.Fatal("took a start above the stop")
+	}
+	if err := apply(t, p, Request{Section: "protection", Values: Values{"on": On, "stop": "80", "start": "75"}}); err != nil ||
+		h.read("sys/class/power_supply/BAT0/charge_control_end_threshold") != "80" || !strings.Contains(h.read(batteryFile), "charge_control_start_threshold - - - - 75") {
+		t.Fatal(err, h.read(batteryFile))
+	}
+	if err := apply(t, p, Request{Section: "protection", Values: Values{"on": Off, "stop": "80", "start": "75"}}); err != nil ||
+		h.read("sys/class/power_supply/BAT0/charge_control_end_threshold") != "100" || h.exists(batteryFile) {
+		t.Fatal(err)
 	}
 	if err := apply(t, p, Request{Section: "screen", Values: Values{"brightness": "20"}}); err != nil || h.read("sys/class/backlight/x/brightness") != "200\n" && h.read("sys/class/backlight/x/brightness") != "200" {
 		t.Fatal(err, h.read("sys/class/backlight/x/brightness"))
@@ -650,7 +672,7 @@ func TestHibernation(t *testing.T) {
 	h, calls := host(t, nil, answers)
 	p := power{h, true}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 2 || sections[1].Records[0].Values["on"] != Off || !strings.Contains(sections[1].Fields[0].Help, "16 GB") {
+	if err != nil || len(sections) != 3 || sections[1].Records[0].Values["on"] != Off || !strings.Contains(sections[1].Fields[0].Help, "16 GB") {
 		t.Fatal(sections, err)
 	}
 	if _, offered := FindOption(sections[0].Fields[0].Options, "hibernate"); sections[0].Fields[0].ID != "lid" || offered {

@@ -1,11 +1,15 @@
 package linux
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -60,14 +64,6 @@ func (p power) Read(ctx context.Context) ([]Section, error) {
 		{ID: "restart", Title: "Restart", Confirm: "Restart the machine now?"},
 		{ID: "off", Title: "Turn off", Confirm: "Turn the machine off now?"}}}
 	v := Values{}
-	for _, battery := range p.h.entries("sys/class/power_supply") {
-		if strings.TrimSpace(p.h.read(battery+"/type")) != "Battery" || strings.TrimSpace(p.h.read(battery+"/scope")) == "Device" {
-			continue
-		}
-		s.Fields = append(s.Fields, Field{ID: "battery", Title: "Battery", Kind: Text, ReadOnly: true})
-		v["battery"] = strings.TrimSpace(p.h.read(battery+"/capacity")) + "%, " + strings.ToLower(strings.TrimSpace(p.h.read(battery+"/status")))
-		break
-	}
 	saved := map[string]string{}
 	for _, line := range strings.Split(p.h.read(logindFile), "\n") {
 		if key, value, ok := strings.Cut(line, "="); ok {
@@ -92,6 +88,7 @@ func (p power) Read(ctx context.Context) ([]Section, error) {
 			Help: fmt.Sprintf("Turns the machine off and brings your open programs back at the next start. Takes %d GB of the disk", disk.Needs>>30)}},
 			Records: single(Values{"on": SwitchValue(disk.Hibernation)})})
 	}
+	out = append(out, p.batteries()...)
 	if light := p.backlight(); light != "" {
 		if most := p.number(light + "/max_brightness"); most > 0 {
 			percent := math.Round(p.number(light+"/brightness") * 100 / most)
@@ -130,6 +127,9 @@ func (p power) Apply(ctx context.Context, c Change) (*Request, error) {
 		_, err := p.h.Run(ctx, "", diskTool, "disk", "hibernation", c.Values["on"])
 		return nil, err
 	}
+	if c.Section == "protection" {
+		return nil, p.protect(ctx, c)
+	}
 	if c.Section == "screen" {
 		light := p.backlight()
 		percent, err := strconv.ParseFloat(c.Values["brightness"], 64)
@@ -149,3 +149,134 @@ func (p power) Apply(ctx context.Context, c Change) (*Request, error) {
 	_, err := p.h.Run(ctx, "", "systemctl", "reload", "systemd-logind.service")
 	return nil, err
 }
+
+// batteryFile keeps the charge limits, written again at each start: most machines
+// forget them when they turn off.
+const batteryFile = "etc/tmpfiles.d/system-config-battery.conf"
+
+// batteries tells of every battery, the machine's and those of mice, headsets and
+// game controllers; and where the machine's can be kept from charging full, as
+// keeps it longer, the limits.
+func (p power) batteries() []Section {
+	list := Section{ID: "batteries", Title: "Batteries", List: true, Each: true, None: "No battery: this machine runs on mains power.", Fields: []Field{
+		{ID: "kind", Title: "Of", Kind: Text, ReadOnly: true},
+		{ID: "level", Title: "Charge", Kind: Text, ReadOnly: true},
+		{ID: "state", Title: "State", Kind: Text, ReadOnly: true},
+		{ID: "health", Title: "Health", Help: "What it holds full, of what it held new", Kind: Text, ReadOnly: true},
+		{ID: "limit", Title: "Charges up to", Kind: Text, ReadOnly: true},
+	}}
+	var own string
+	for _, b := range p.h.entries("sys/class/power_supply") {
+		if p.h.line(b+"/type") != "Battery" {
+			continue
+		}
+		device := p.h.line(b+"/scope") == "Device"
+		v := Values{"kind": "This machine", "state": strings.ToLower(p.h.line(b + "/status"))}
+		if device {
+			v["kind"] = "A device"
+		} else if own == "" {
+			own = b
+		}
+		if level := p.h.line(b + "/capacity"); level != "" {
+			v["level"] = level + "%"
+		} else {
+			v["level"] = p.h.line(b + "/capacity_level") // Full, High, Normal, Low, Critical
+		}
+		for _, pair := range [][2]string{{"energy_full", "energy_full_design"}, {"charge_full", "charge_full_design"}} {
+			if full, new := p.number(b+"/"+pair[0]), p.number(b+"/"+pair[1]); full > 0 && new > 0 {
+				v["health"] = strconv.Itoa(int(math.Round(full*100/new))) + "%"
+				break
+			}
+		}
+		if end := p.h.line(b + "/charge_control_end_threshold"); end != "" && end != "100" {
+			v["limit"] = end + "%"
+		}
+		title := strings.TrimSpace(p.h.line(b+"/manufacturer") + " " + p.h.line(b+"/model_name"))
+		if title == "" {
+			title = filepath.Base(b)
+		}
+		r := Record{Key: filepath.Base(b), Title: title, Values: v}
+		for _, f := range []string{"health", "limit", "state"} {
+			if v[f] == "" {
+				r.Lacks = append(r.Lacks, f)
+			}
+		}
+		list.Records = append(list.Records, r)
+	}
+	sort.SliceStable(list.Records, func(i, j int) bool { return list.Records[i].Values["kind"] > list.Records[j].Values["kind"] })
+	out := []Section{list}
+	if own == "" || !p.h.exists(own+"/charge_control_end_threshold") {
+		return out
+	}
+	end := p.h.line(own + "/charge_control_end_threshold")
+	protection := Section{ID: "protection", Title: "Battery protection", Help: "A battery kept from charging full lasts more years. You may need to plug the power in again for a change to be seen",
+		Fields: []Field{
+			{ID: "on", Title: "Limit the charge", Kind: Switch},
+			{ID: "stop", Title: "Stop charging at", Kind: Number, Unit: "%", Min: 50, Max: 100, Required: true},
+			{ID: "start", Title: "Start charging once below", Kind: Number, Unit: "%", Min: 0, Max: 95, Required: true},
+		}}
+	r := Record{Values: Values{"on": SwitchValue(end != "" && end != "100"), "stop": cmp.Or(end, "100"), "start": p.h.line(own + "/charge_control_start_threshold")},
+		Defaults: Values{"on": Off}}
+	if !p.h.exists(own + "/charge_control_start_threshold") {
+		r.Lacks = []string{"start"}
+	}
+	if r.Values["on"] == Off {
+		r.Values["stop"] = "80" // where a limit starts, when one is set
+		if r.Has("start") {
+			r.Values["start"] = "75"
+		}
+	}
+	protection.Records = []Record{r}
+	return append(out, protection)
+}
+
+// protect sets the charge limits of the machine's battery now, and at every start.
+func (p power) protect(ctx context.Context, c Change) error {
+	own := ""
+	for _, b := range p.h.entries("sys/class/power_supply") {
+		if p.h.line(b+"/type") == "Battery" && p.h.line(b+"/scope") != "Device" && p.h.exists(b+"/charge_control_end_threshold") {
+			own = b
+			break
+		}
+	}
+	if own == "" {
+		return Errorf("", "this machine's battery can not be limited")
+	}
+	stop, start := "100", "0"
+	if c.Values["on"] == On {
+		stop, start = c.Values["stop"], cmp.Or(c.Values["start"], "0")
+		if mustInt(start) >= mustInt(stop) {
+			return Errorf("start", "charging must start below where it stops")
+		}
+	}
+	has := p.h.exists(own + "/charge_control_start_threshold")
+	write := func(name, v string) error {
+		return os.WriteFile(p.h.path(own+"/"+name), []byte(v), 0o644)
+	}
+	// The start goes first when it falls, the stop first when it rises: the kernel
+	// refuses a start above the stop.
+	var err error
+	if has && mustInt(start) < mustInt(p.h.line(own+"/charge_control_start_threshold")) {
+		err = errors.Join(write("charge_control_start_threshold", start), write("charge_control_end_threshold", stop))
+	} else if has {
+		err = errors.Join(write("charge_control_end_threshold", stop), write("charge_control_start_threshold", start))
+	} else {
+		err = write("charge_control_end_threshold", stop)
+	}
+	if err != nil {
+		return err
+	}
+	if c.Values["on"] != On {
+		if err := os.Remove(p.h.path(batteryFile)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	text := generated + fmt.Sprintf("w /%s/charge_control_end_threshold - - - - %s\n", own, stop)
+	if has {
+		text += fmt.Sprintf("w /%s/charge_control_start_threshold - - - - %s\n", own, start)
+	}
+	return p.h.writeOwned(batteryFile, text, c.Replace)
+}
+
+func mustInt(s string) int { n, _ := strconv.Atoi(s); return n }
