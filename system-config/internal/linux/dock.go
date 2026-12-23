@@ -1,0 +1,130 @@
+package linux
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strconv"
+
+	. "github.com/codemodify/alinux/system-config/settings"
+)
+
+// dock is clinux's dock: whether there is one, its edge (never the panel's: on that one it
+// goes across from it), when it hides, its size and its parts. The shell follows the file.
+type dock struct {
+	h      *Host
+	config string // XDG_CONFIG_HOME
+}
+
+// dockPrefs keep every field clinux-shell has.
+type dockPrefs struct {
+	Off   bool     `json:"off,omitempty"`
+	Edge  string   `json:"edge,omitempty"`
+	Hide  string   `json:"hide,omitempty"`
+	Size  int      `json:"size,omitempty"`
+	Parts []string `json:"partsOff,omitempty"`
+}
+
+var dockParts = []struct{ id, title string }{{"launcher", "Apps button"}, {"trash", "Trash"}}
+
+func (dock) About() Area {
+	return Area{ID: "dock", Title: "Dock", Help: "The apps kept and those open, on an edge of their own"}
+}
+
+func (p dock) file() string { return filepath.Join(p.config, "clinux", "dock.json") }
+
+func (p dock) prefs() dockPrefs {
+	var dp dockPrefs
+	json.Unmarshal([]byte(p.h.read(p.file())), &dp)
+	return dp
+}
+
+func (p dock) Read(context.Context) ([]Section, error) {
+	dp := p.prefs()
+	edge, hide, size := dp.Edge, dp.Hide, dp.Size
+	if edge == "" {
+		edge = "left"
+	}
+	if hide != "never" {
+		hide = "covered"
+	}
+	if size < 24 || size > 128 {
+		size = 48
+	}
+	where := Section{ID: "where", Title: "Dock", Export: true,
+		Help: "While there is a dock, the panel does not show the apps: the dock does. On the panel's edge, it goes across from it",
+		Fields: []Field{
+			{ID: "on", Title: "Dock", Kind: Switch},
+			{ID: "edge", Title: "Edge of the screen", Kind: Choice, Required: true,
+				Options: Titled("left", "Left", "right", "Right", "bottom", "Bottom", "top", "Top")},
+			{ID: "hide", Title: "When a window covers it", Kind: Choice, Required: true,
+				Options: Titled("covered", "It goes, and comes back at its edge", "never", "Windows leave it room")},
+			{ID: "size", Title: "Size of the pictures", Kind: Choice, Required: true,
+				Options: Titled("32", "Small", "48", "Medium", "64", "Large", "80", "Larger")},
+		}, Records: single(Values{"on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size)})}
+	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
+	for _, part := range dockParts {
+		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
+			Values: Values{"shown": SwitchValue(!slices.Contains(dp.Parts, part.id))}})
+	}
+	return []Section{where, parts}, nil
+}
+
+func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
+	dp := p.prefs()
+	switch c.Section {
+	case "where":
+		if v, ok := c.Values["on"]; ok {
+			dp.Off = v == Off
+		}
+		if v, ok := c.Values["edge"]; ok {
+			if !slices.Contains([]string{"top", "bottom", "left", "right"}, v) {
+				return nil, Errorf("edge", "the dock goes at the left, the right, the bottom or the top")
+			}
+			dp.Edge = v
+		}
+		if v, ok := c.Values["hide"]; ok {
+			switch v {
+			case "covered":
+				dp.Hide = ""
+			case "never":
+				dp.Hide = "never"
+			default:
+				return nil, Errorf("hide", "it goes when covered, or never")
+			}
+		}
+		if v, ok := c.Values["size"]; ok {
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 24 || n > 128 {
+				return nil, Errorf("size", "a size from 24 to 128")
+			}
+			dp.Size = n
+		}
+	case "parts":
+		if !slices.ContainsFunc(dockParts, func(x struct{ id, title string }) bool { return x.id == c.Key }) {
+			return nil, wrongRequest(c)
+		}
+		dp.Parts = slices.DeleteFunc(dp.Parts, func(o string) bool { return o == c.Key })
+		if c.Values["shown"] == Off {
+			dp.Parts = append(dp.Parts, c.Key)
+		}
+	default:
+		return nil, wrongRequest(c)
+	}
+	if dp.Edge == "left" {
+		dp.Edge = ""
+	}
+	if dp.Size == 48 {
+		dp.Size = 0
+	}
+	return nil, p.write(dp)
+}
+
+func (p dock) write(dp dockPrefs) error {
+	text, err := json.MarshalIndent(dp, "", "  ")
+	if err != nil {
+		return err
+	}
+	return p.h.write(p.file(), string(text)+"\n", 0o600)
+}

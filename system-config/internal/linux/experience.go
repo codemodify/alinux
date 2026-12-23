@@ -23,6 +23,7 @@ type experience struct {
 type anExperience struct {
 	id, title, about string
 	panel            panelPrefs
+	dock             dockPrefs
 	frames           string            // a goframework look, or "" for clinux's own
 	arrange          string            // "" floating, or "tile"
 	keys             map[string]string // shortcuts moved: by the keys they came with
@@ -42,15 +43,15 @@ func familiarKeys() map[string]string {
 }
 
 var experiences = []anExperience{
-	{id: "clinux", title: "clinux", about: "The panel at the top, windows floating, clinux's own frames"},
+	{id: "clinux", title: "clinux", about: "The panel at the top, the dock at the left, windows floating, clinux's own frames"},
 	{id: "familiar", title: "Familiar", about: "As Windows is: the panel at the bottom with the apps kept on it, Super and a number starts them",
-		panel: panelPrefs{Edge: "bottom", Off: []string{"workspaces", "menus"}}, frames: "fluent", keys: familiarKeys()},
-	{id: "studio", title: "Studio", about: "As macOS is: a floating panel at the top, workspaces as dots, the app's menus on it, Mac frames. The dock comes later",
-		panel: panelPrefs{Floating: true, Spaces: "dots", Off: []string{"windows"}}, frames: "macos"},
+		panel: panelPrefs{Edge: "bottom", Off: []string{"workspaces", "menus"}}, dock: dockPrefs{Off: true}, frames: "fluent", keys: familiarKeys()},
+	{id: "studio", title: "Studio", about: "As macOS is: a floating panel at the top with the app's menus, a dock at the bottom, workspaces as dots, Mac frames",
+		panel: panelPrefs{Floating: true, Spaces: "dots", Off: []string{"windows"}}, dock: dockPrefs{Edge: "bottom"}, frames: "macos"},
 	{id: "workbench", title: "Workbench", about: "As KDE and GNOME are: the panel at the bottom with workspaces and windows, Breeze frames",
-		panel: panelPrefs{Edge: "bottom", Off: []string{"menus"}}, frames: "breeze6"},
+		panel: panelPrefs{Edge: "bottom", Off: []string{"menus"}}, dock: dockPrefs{Off: true}, frames: "breeze6"},
 	{id: "keyboard", title: "Keyboard", about: "As Omarchy is: windows tiled, a thin panel of workspaces and status, everything by keys",
-		panel: panelPrefs{Off: []string{"apps", "windows", "menus"}, Fold: true}, arrange: "tile"},
+		panel: panelPrefs{Off: []string{"apps", "windows", "menus"}, Fold: true}, dock: dockPrefs{Off: true}, arrange: "tile"},
 }
 
 func (experience) About() Area {
@@ -92,6 +93,13 @@ func (p experience) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, err
 	}
 	if err := p.h.write(p.file(), string(text)+"\n", 0o600); err != nil {
+		return nil, err
+	}
+	// The dock: the experience's, with the size the person chose.
+	dk := dock{h: p.h, config: p.config}
+	dp := e.dock
+	dp.Size = dk.prefs().Size
+	if err := dk.write(dp); err != nil {
 		return nil, err
 	}
 	if p.d == nil || !p.d.draws() {

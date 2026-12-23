@@ -79,6 +79,7 @@ var Layout = []Group{
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}, Related: []string{"accessibility"}},
 		{ID: "shortcuts", Title: "Keyboard shortcuts", Help: "Every shortcut of the desktop in one place, and your own", From: []From{all("shortcuts")}, Related: []string{"keyboard", "accessibility"}},
 		{ID: "panel", Title: "Panel", Help: "Where the panel is, how it shows, and what is on it", From: []From{all("panel")}, Related: []string{"applets", "notifications"}},
+		{ID: "dock", Title: "Dock", Help: "The apps kept and those open, on an edge of their own", From: []From{all("dock")}, Related: []string{"panel", "experience"}},
 		{ID: "applets", Title: "Panel add-ons", Help: "Programs that show something on the panel, drawn as the desktop draws its own", From: []From{all("applets")}, Related: []string{"notifications", "permissions"}},
 		{ID: "widgets", Title: "Widgets", Help: "What shows besides the panel: on the lock screen, and on the board at the side", From: []From{all("widgets")}, Related: []string{"panel", "applets"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},

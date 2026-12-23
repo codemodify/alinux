@@ -1384,3 +1384,39 @@ func TestWidgets(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+// The dock: on at first at the left; its edge, hiding, size and parts in the file the
+// shell follows; an experience sets it, keeping the size.
+func TestDock(t *testing.T) {
+	h, _ := host(t, nil, nil)
+	p := dock{h: h, config: "/home/a/.config"}
+	sections, _ := p.Read(ctx)
+	if v := sections[0].Records[0].Values; v["on"] != On || v["edge"] != "left" || v["hide"] != "covered" || v["size"] != "48" {
+		t.Fatal(v)
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"edge": "middle"}}); err == nil {
+		t.Fatal("a dock in the middle")
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"on": On, "edge": "bottom", "hide": "never", "size": "64"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "parts", Key: "trash", Values: Values{"shown": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if dp := p.prefs(); dp.Edge != "bottom" || dp.Hide != "never" || dp.Size != 64 || !slices.Equal(dp.Parts, []string{"trash"}) || dp.Off {
+		t.Fatal(dp)
+	}
+	e := experience{h: h, config: "/home/a/.config"}
+	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "familiar"}}); err != nil {
+		t.Fatal(err)
+	}
+	if dp := p.prefs(); !dp.Off || dp.Size != 64 {
+		t.Fatal("Familiar has no dock", dp)
+	}
+	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "studio"}}); err != nil {
+		t.Fatal(err)
+	}
+	if dp := p.prefs(); dp.Off || dp.Edge != "bottom" {
+		t.Fatal("Studio's dock", dp)
+	}
+}
