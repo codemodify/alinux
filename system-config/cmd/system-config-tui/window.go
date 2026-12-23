@@ -594,7 +594,7 @@ func (w *window) table(a settings.Area, s settings.Section, row int) ui.Widget {
 	var fields []settings.Field
 	columns := []widgets.Column{{Title: "Name", Width: ui.Auto()}}
 	for _, f := range s.Fields {
-		if f.Kind == settings.Secret {
+		if f.Kind == settings.Secret || f.Hidden {
 			continue
 		}
 		fields = append(fields, f)

@@ -194,6 +194,10 @@ const idleService = "hypridle.service"
 func (hyprland) animates() bool { return false }
 func (hyprland) draws() bool    { return false }
 
+func (hyprland) identify(context.Context) error {
+	return Errorf("", "this desktop can not show the names of its screens")
+}
+
 func (p hyprland) idles() bool { return p.h.exists("usr/bin/hypridle") }
 
 // idleLines are rules for hypridle. The distribution runs it as hypridle.service with

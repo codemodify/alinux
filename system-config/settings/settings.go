@@ -90,6 +90,9 @@ type Field struct {
 	// Beside puts it on the line of the field before it: parts of one setting, as the
 	// key repeat's switch, its delay and its rate.
 	Beside bool `json:"beside,omitempty"`
+	// Hidden is a value of the record that changes with it, but that no form shows:
+	// a window sets it from what it draws, as a screen's place in an arrangement.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // Holds tells whether it holds a value that can be changed.
@@ -185,6 +188,10 @@ type Section struct {
 	// Instant sections take each change as it is made, with no Apply: sound, as
 	// people expect a volume to.
 	Instant bool `json:"instant,omitempty"`
+	// Arrange shows a list's records as boxes that stand together, as screens do: each
+	// at its values x and y, as large as its values width and height. A box dragged to
+	// another place has its x and y changed. Windows that can not draw it go without.
+	Arrange bool `json:"arrange,omitempty"`
 	// None is what to say when a list has no records: "No touchpad found".
 	None    string   `json:"none,omitempty"`
 	Fields  []Field  `json:"fields"`

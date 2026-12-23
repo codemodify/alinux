@@ -34,6 +34,9 @@ func New(fields []settings.Field, values settings.Values) *Form {
 	f := &Form{Form: widgets.NewForm()}
 	lead := "" // the title of the field the next one may be beside
 	for _, field := range fields {
+		if field.Hidden { // a window that draws it sets it
+			continue
+		}
 		label := field.Title
 		if field.Beside && lead != "" {
 			label = lead + " " + strings.ToLower(label[:1]) + label[1:]

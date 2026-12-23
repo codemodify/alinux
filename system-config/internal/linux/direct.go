@@ -124,6 +124,11 @@ func (d direct) show(ctx context.Context, all, now wanted, _ bool) error {
 	return settled(ctx, d, now)
 }
 
+func (d direct) identify(ctx context.Context) error {
+	_, err := d.talk(ctx, map[string]bool{"identify": true})
+	return err
+}
+
 // running is the desktop that runs now.
 type running struct{ h *Host }
 
@@ -139,6 +144,7 @@ func (r running) input(ctx context.Context) (input, error)      { return r.now()
 func (r running) idles() bool                                   { return r.now().idles() }
 func (r running) animates() bool                                { return r.now().animates() }
 func (r running) draws() bool                                   { return r.now().draws() }
+func (r running) identify(ctx context.Context) error            { return r.now().identify(ctx) }
 func (r running) show(ctx context.Context, all, now wanted, replace bool) error {
 	return r.now().show(ctx, all, now, replace)
 }

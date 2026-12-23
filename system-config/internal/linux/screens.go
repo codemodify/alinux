@@ -25,6 +25,12 @@ func (screens) About() Area {
 
 var rotations = Titled("0", "Upright", "1", "Turned left", "2", "Upside down", "3", "Turned right")
 
+// far is as far from the corner as a screen may stand, as the display has it.
+const far = 1 << 20
+
+// snapReach is how near to lining up with another screen's edge a dragged one lines up.
+const snapReach = 64
+
 // A screen that shows nothing can not be answered on, so it returns by itself.
 const screenKeepWithin = 20
 
@@ -61,7 +67,19 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 		return cmp.Compare(x, y)
 	})
 	if len(all) > 1 {
-		s.Fields = append(s.Fields, Field{ID: "place", Title: "Place", Kind: Choice, Options: places})
+		s.Arrange = true
+		s.Fields = append(s.Fields, Field{ID: "place", Title: "Place", Kind: Choice, Options: places},
+			Field{ID: "x", Title: "Left", Kind: Number, Min: -far, Max: far, Hidden: true},
+			Field{ID: "y", Title: "Top", Kind: Number, Min: -far, Max: far, Hidden: true})
+		if p.d.draws() {
+			s.Fields = append(s.Fields, Field{ID: "main", Title: "Main screen", Help: "The pointer starts on it, and it is the one shown over remote graphics", Kind: Switch})
+			s.Actions = append(s.Actions, Action{ID: "identify", Title: "Identify"})
+		}
+	}
+	// The display tells which is the main one, or has its screens in order.
+	main := slices.IndexFunc(all, func(s screen) bool { return s.On && s.Main })
+	if main < 0 {
+		main = slices.IndexFunc(all, func(s screen) bool { return s.On })
 	}
 	for _, one := range all {
 		title := one.Name
@@ -71,7 +89,12 @@ func (p screens) Read(ctx context.Context) ([]Section, error) {
 		kind, connection := socket(one.Name)
 		v := Values{"kind": kind, "connection": connection, "on": SwitchValue(one.On), "mode": one.Mode, "scale": percent(steps(one.Scale)), "rotation": strconv.Itoa(one.Rotation)}
 		if len(all) > 1 {
-			v["place"] = place(one, all)
+			width, height := one.size()
+			v["place"], v["x"], v["y"] = place(one, all), strconv.Itoa(one.X), strconv.Itoa(one.Y)
+			v["width"], v["height"] = strconv.Itoa(width), strconv.Itoa(height)
+			if p.d.draws() {
+				v["main"] = SwitchValue(main >= 0 && all[main].Name == one.Name)
+			}
 		}
 		// Its own resolutions, and the sizes that fit the one it shows.
 		var ownModes, ownSizes []Option
@@ -196,6 +219,9 @@ func (p screens) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section == "lock" && c.Action == "lock" {
 		return nil, p.lock(ctx)
 	}
+	if c.Section == "screens" && c.Action == "identify" && c.Key == "" {
+		return nil, p.d.identify(ctx)
+	}
 	if c.Section == "lock" && c.Action == "" {
 		lock, err := strconv.Atoi(c.Values["lock_after"])
 		dark, err2 := strconv.Atoi(c.Values["dark_after"])
@@ -252,8 +278,45 @@ func (p screens) Apply(ctx context.Context, c Change) (*Request, error) {
 			}
 		}
 	}
-	if !c.Changed("place") {
+	moved := c.Changed("x") || c.Changed("y")
+	if moved && !c.Changed("place") && s.On {
+		x, err := strconv.Atoi(c.Values["x"])
+		y, err2 := strconv.Atoi(c.Values["y"])
+		if err != nil || err2 != nil {
+			return nil, wrongRequest(c)
+		}
+		if err := snap(s, all, x, y); err != nil {
+			return nil, err
+		}
+		// The corner of them all stays where it was.
+		corner := func(list []screen) (x, y int) {
+			x, y = far, far
+			for _, o := range list {
+				if o.On {
+					x, y = min(x, o.X), min(y, o.Y)
+				}
+			}
+			return x, y
+		}
+		was, wasY := corner(before)
+		now, nowY := corner(all)
+		for i := range all {
+			all[i].X, all[i].Y = all[i].X-now+was, all[i].Y-nowY+wasY
+		}
+	}
+	if !c.Changed("place") && !moved {
 		follow(before, all, s.Name)
+	}
+	if c.Changed("main") {
+		if c.Values["main"] != On {
+			return nil, Errorf("main", "make another screen the main one instead")
+		}
+		if !s.On {
+			return nil, Errorf("main", "a screen that is off can not be the main one")
+		}
+		for i := range all {
+			all[i].Main = all[i].Name == s.Name
+		}
 	}
 	for _, other := range all {
 		if other.Name == s.Name || !s.On || !other.On || !overlap(s.screenSetup, other.screenSetup) {
@@ -300,6 +363,52 @@ func follow(before, all []screen, changed string) {
 			}
 		}
 	}
+}
+
+// snap puts a screen that was dragged to x, y at the nearest place beside another where
+// it covers none: along the side it is nearest to, lined up with an edge when it is
+// nearly so.
+func snap(s *screen, all []screen, x, y int) error {
+	width, height := s.size()
+	// along is where it touches a side, from low and as long as size, nearest to at; and
+	// the same lined up with an edge or the middle when it is nearly.
+	along := func(at, low, size, own int) (touching, lined int) {
+		touching = min(max(at, low-own+1), low+size-1) // by a pixel at least
+		for _, edge := range []int{low, low + size - own, low + (size-own)/2} {
+			if d := touching - edge; d <= snapReach && d >= -snapReach {
+				return touching, edge
+			}
+		}
+		return touching, touching
+	}
+	best, found := 0, false
+	for _, o := range all {
+		if o.Name == s.Name || !o.On {
+			continue
+		}
+		w, h := o.size()
+		ty, ly := along(y, o.Y, h, height)
+		tx, lx := along(x, o.X, w, width)
+		// The nearest side wins; then it is lined up.
+		for _, at := range [][4]int{{o.X + w, ty, o.X + w, ly}, {o.X - width, ty, o.X - width, ly},
+			{tx, o.Y - height, lx, o.Y - height}, {tx, o.Y + h, lx, o.Y + h}} {
+			there := s.screenSetup
+			there.X, there.Y = at[2], at[3]
+			if slices.ContainsFunc(all, func(other screen) bool {
+				return other.Name != s.Name && other.On && overlap(there, other.screenSetup)
+			}) {
+				continue
+			}
+			if d := (at[0]-x)*(at[0]-x) + (at[1]-y)*(at[1]-y); !found || d < best {
+				best, found = d, true
+				s.X, s.Y = at[2], at[3]
+			}
+		}
+	}
+	if !found {
+		return Errorf("x", "there is no room for %s there", s.Name)
+	}
+	return nil
 }
 
 func overlap(a, b screenSetup) bool {

@@ -31,6 +31,8 @@ type desktop interface {
 	// draws reports whether it draws what is behind the windows and the pointer, as
 	// clinux's display does, so that they can be set.
 	draws() bool
+	// identify has each screen show its name for a few seconds.
+	identify(ctx context.Context) error
 	// show makes now so at once, and all of it at every later start.
 	show(ctx context.Context, all, now wanted, replace bool) error
 }
@@ -49,6 +51,9 @@ type screenSetup struct {
 	X        int     `json:"x"`
 	Y        int     `json:"y"`
 	Rotation int     `json:"rotation"` // quarter turns
+	// Main is the screen the pointer starts on, and the one shown over remote
+	// graphics; without one, the machine's own.
+	Main bool `json:"main,omitempty"`
 }
 
 // key names a screen in the saved settings.

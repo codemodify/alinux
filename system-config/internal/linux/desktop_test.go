@@ -18,7 +18,11 @@ type fakeDesktop struct {
 	saved wanted
 	shown []wanted
 	fail  error
+	// identified counts the times the screens showed their names.
+	identified int
 }
+
+func (d *fakeDesktop) identify(context.Context) error { d.identified++; return nil }
 
 func (d *fakeDesktop) screens(context.Context) ([]screen, error) { return slices.Clone(d.all), nil }
 func (d *fakeDesktop) input(context.Context) (input, error)      { return d.in, nil }
@@ -95,6 +99,52 @@ func TestScreensKeepTogether(t *testing.T) {
 	set("DP-1", Values{"on": On})
 	if d.all[1].X != x || len(d.saved.Screens) != 3 {
 		t.Fatal(d.all, d.saved)
+	}
+}
+
+func TestScreensArranged(t *testing.T) {
+	d, p := desk(t)
+	set := func(key string, v Values) error {
+		t.Helper()
+		return apply(t, p, Request{Section: "screens", Key: key, Values: v})
+	}
+	sections, _ := p.Read(ctx)
+	s := sections[0]
+	if !s.Arrange {
+		t.Fatal("three screens are not arranged")
+	}
+	if v := s.Records[1].Values; v["x"] != "1920" || v["y"] != "0" || v["width"] != "1920" || v["height"] != "1080" || v["main"] != Off {
+		t.Fatal(v)
+	}
+	if s.Records[0].Values["main"] != On {
+		t.Fatal("the first screen is not the main one")
+	}
+	// Dropped nearly below the first: lined up under it.
+	if err := set("DP-2", Values{"x": "30", "y": "1150"}); err != nil {
+		t.Fatal(err)
+	}
+	d.at(t, [2]int{0, 0}, [2]int{1920, 0}, [2]int{0, 1080})
+	// Dropped over another's edge: beside it, on the side it was nearest.
+	if err := set("DP-2", Values{"x": "3500", "y": "100"}); err != nil {
+		t.Fatal(err)
+	}
+	d.at(t, [2]int{0, 0}, [2]int{1920, 0}, [2]int{3840, 100})
+	// Dropped far to the left: the corner of them all stays.
+	if err := set("DP-2", Values{"x": "-5000", "y": "0"}); err != nil {
+		t.Fatal(err)
+	}
+	d.at(t, [2]int{1920, 0}, [2]int{3840, 0}, [2]int{0, 0})
+	if err := set("DP-1", Values{"main": On}); err != nil {
+		t.Fatal(err)
+	}
+	if !d.all[1].Main || d.all[0].Main || d.all[2].Main {
+		t.Fatal(d.all)
+	}
+	if err := set("DP-1", Values{"main": Off}); err == nil {
+		t.Fatal("the main screen was made no screen's")
+	}
+	if err := apply(t, p, Request{Section: "screens", Action: "identify"}); err != nil || d.identified != 1 {
+		t.Fatal(err, d.identified)
 	}
 }
 
