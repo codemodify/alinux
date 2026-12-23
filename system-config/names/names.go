@@ -85,12 +85,31 @@ func Keyboards(root string, codes []string) []settings.Option {
 	return options
 }
 
+// KeyboardModels are the kinds of keyboard that the desktop's keymaps know, by name:
+// "pc105" is "Generic 105-key PC". They are in the list's order, the usual ones first.
+func KeyboardModels(root string) []settings.Option {
+	var options []settings.Option
+	for _, p := range part(filepath.Join(root, layoutList), "model") {
+		options = append(options, settings.Option{Value: p[0], Title: p[1]})
+	}
+	return options
+}
+
 // layouts reads the "! layout" part of the layouts' list: code, then name.
 func layouts(path string) map[string]string {
 	known := map[string]string{}
+	for _, p := range part(path, "layout") {
+		known[p[0]] = p[1]
+	}
+	return known
+}
+
+// part reads a part of the layouts' list, as "! model": each line a code, then its name.
+func part(path, name string) [][2]string {
+	var out [][2]string
 	f, err := os.Open(path)
 	if err != nil {
-		return known
+		return nil
 	}
 	defer f.Close()
 	in := false
@@ -98,12 +117,12 @@ func layouts(path string) map[string]string {
 	for lines.Scan() {
 		line := lines.Text()
 		if strings.HasPrefix(line, "!") {
-			in = strings.TrimSpace(line) == "! layout"
+			in = strings.TrimSpace(line) == "! "+name
 			continue
 		}
 		if fields := strings.Fields(line); in && len(fields) > 1 {
-			known[fields[0]] = strings.Join(fields[1:], " ")
+			out = append(out, [2]string{fields[0], strings.Join(fields[1:], " ")})
 		}
 	}
-	return known
+	return out
 }

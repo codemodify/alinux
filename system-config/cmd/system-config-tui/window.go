@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -31,6 +32,11 @@ type window struct {
 	asked   int    // counts pages asked for, so that a late one is dropped
 	leave   func() // stops watching the area shown
 	waiting bool   // the question whether to keep a change shows
+	shown   settings.Area
+	// held are the values set and not applied yet, by section ("area/section"):
+	// they outlast the page being drawn again, and going to another page.
+	held  map[string]settings.Values
+	forms map[string]*form.Form // the sections shown, by section
 }
 
 // row is a line of the list: a page, or a group's heading (area is -1).
@@ -56,7 +62,7 @@ func sidebar(areas []settings.Area) []row {
 }
 
 func newWindow() *window {
-	w := &window{page: ui.Column(), status: widgets.NewLabel("")}
+	w := &window{page: ui.Column(), status: widgets.NewLabel(""), held: map[string]settings.Values{}, forms: map[string]*form.Form{}}
 	w.list = widgets.NewList(0, func(p *ui.Painter, i int, style ui.Style) {
 		if r := w.rows[i]; r.area < 0 {
 			style.Attributes |= colors.Faint
@@ -178,7 +184,7 @@ func (w *window) show(area string) {
 	say := func(show func()) {
 		w.app.Do(func() {
 			if asked == w.asked {
-				w.status.SetText("")
+				w.marks()
 				show()
 			}
 		})
@@ -218,6 +224,7 @@ const tryAgain = 3 * time.Second
 func (w *window) message(text string, a settings.Area) {
 	w.scroll.SetBorder(true, a.Title)
 	w.page.Clear()
+	clear(w.forms)
 	l := widgets.NewLabel(text)
 	l.SetWrap(true)
 	w.page.Add(l)
@@ -237,13 +244,44 @@ func (w *window) draw(a settings.Area, again bool) {
 		}
 	}
 	inPage := strings.Contains(focused, "/")
+	// A field of a form: its section and its name.
+	inForm, field := "", ""
+	if f := w.app.Focused(); again && f != nil {
+		for key, form := range w.forms {
+			for _, item := range form.Items() {
+				if within(item, f) {
+					inForm, field = key, item.Name()
+				}
+			}
+		}
+	}
 	w.scroll.SetBorder(true, a.Title)
 	w.page.Clear()
+	clear(w.forms)
+	w.shown = a
 	if len(a.Sections) == 0 {
 		w.message("This machine has nothing to set here.", a)
 	}
 	for _, s := range a.Sections {
 		w.page.Add(w.section(a, s, rows[s.ID]))
+	}
+	if len(w.forms) > 0 {
+		apply := widgets.NewButton("Apply", w.applyHeld)
+		apply.SetName("page/apply")
+		apply.SetPrimary(true)
+		reset := widgets.NewButton("Reset", w.reset)
+		reset.SetName("page/reset")
+		line := ui.Row(reset, apply)
+		line.SetGap(2)
+		line.SetJustify(ui.JustifyEnd)
+		w.page.Add(line)
+	}
+	w.marks()
+	if inForm != "" {
+		if f := w.forms[inForm]; f != nil && f.Item(field) != nil {
+			ui.NodeOf(f.Item(field).Field()).Focus()
+			return
+		}
 	}
 	if !again {
 		w.scroll.ScrollTo(0)
@@ -285,7 +323,7 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 	} else if len(s.Records) > 0 {
 		r := s.Records[0]
 		for _, f := range s.Fields {
-			if f.Kind == settings.Secret || f.ReadOnly && r.Values[f.ID] == "" {
+			if !f.ReadOnly || f.Kind == settings.Secret || r.Values[f.ID] == "" {
 				continue
 			}
 			name := widgets.NewLabel(f.Title)
@@ -295,7 +333,7 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 			column.Add(ui.Row(name, value))
 		}
 		if s.Settable() {
-			button("change", "Change…", func() { w.change(a, s, r) })
+			column.Add(w.fields(a, s, r))
 		}
 		for _, action := range r.Actions {
 			button(action.ID, action.Title, func() { w.do(a, s, r, action) })
@@ -312,6 +350,116 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 		column.Add(line)
 	}
 	return column
+}
+
+// fields shows a section's values, each ready to be changed. A change waits for
+// Apply, or Ctrl+S.
+func (w *window) fields(a settings.Area, s settings.Section, r settings.Record) ui.Widget {
+	key := a.ID + "/" + s.ID
+	values := maps.Clone(r.Values)
+	maps.Copy(values, w.held[key])
+	f := form.New(s.Fields, values)
+	f.SetButtons("", "")
+	f.SetScrolls(false)
+	f.SetLabelWidth(34)
+	f.SetGap(0)
+	f.OnCancel(w.list.Focus)
+	f.OnSubmit(func(map[string]any) { w.applyHeld() })
+	f.OnEdit = func() {
+		held := settings.Values{}
+		for id, value := range f.Settings() {
+			if value != r.Values[id] {
+				held[id] = value
+			}
+		}
+		if len(held) == 0 {
+			delete(w.held, key)
+		} else {
+			w.held[key] = held
+		}
+		w.marks()
+	}
+	w.forms[key] = f
+	return f
+}
+
+// within tells whether widget is inside, or is, outer.
+func within(outer, widget ui.Widget) bool {
+	for at := widget; at != nil; at = ui.NodeOf(at).Parent() {
+		if at == outer {
+			return true
+		}
+	}
+	return false
+}
+
+// marks says in the status line which pages have values not applied yet.
+func (w *window) marks() {
+	var titles []string
+	for _, a := range w.areas {
+		for key := range w.held {
+			if strings.HasPrefix(key, a.ID+"/") {
+				titles = append(titles, a.Title)
+				break
+			}
+		}
+	}
+	if len(titles) == 0 {
+		w.status.SetText("")
+		return
+	}
+	w.status.SetText("Not applied: " + strings.Join(titles, ", ") + " ")
+}
+
+// reset forgets what was set on the page and shows the values as they are.
+func (w *window) reset() {
+	for _, s := range w.shown.Sections {
+		delete(w.held, w.shown.ID+"/"+s.ID)
+	}
+	w.draw(w.shown, true)
+}
+
+// applyHeld applies what was set on the page, a section at a time. A mistake
+// stops it, and shows under its field.
+func (w *window) applyHeld() {
+	type part struct {
+		key    string
+		s      settings.Section
+		r      settings.Record
+		values settings.Values
+	}
+	var parts []part
+	for _, s := range w.shown.Sections {
+		key := w.shown.ID + "/" + s.ID
+		if f := w.forms[key]; f != nil && len(w.held[key]) > 0 {
+			if !f.Validate() {
+				return
+			}
+			parts = append(parts, part{key, s, s.Records[0], w.held[key]})
+		}
+	}
+	area := w.shown.ID
+	var one func(int)
+	one = func(i int) {
+		if i == len(parts) {
+			w.marks()
+			return
+		}
+		p := parts[i]
+		request := settings.Request{Area: area, Section: p.s.ID, Key: p.r.Key, Values: p.values}
+		w.apply(request, p.s.Title, false, func(err error) bool {
+			if err != nil {
+				if f := w.forms[p.key]; f != nil {
+					return f.ShowError(err)
+				}
+				return false
+			}
+			delete(w.held, p.key)
+			one(i + 1)
+			return false
+		})
+	}
+	one(0)
 }
 
 const tableRows = 12
@@ -430,7 +578,7 @@ func (w *window) apply(request settings.Request, title string, long bool, handle
 			}
 		})
 		return func() {
-			w.status.SetText("")
+			w.marks()
 			shown := handled != nil && handled(err)
 			var known *settings.Error
 			switch {

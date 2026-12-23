@@ -47,7 +47,7 @@ func except(area string, sections ...string) From { return From{Area: area, Exce
 var Layout = []Group{
 	{ID: "hardware", Title: "This Machine", Pages: []Page{
 		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
-		{ID: "keyboard", Title: "Keyboard", Help: "Key repeat and Num Lock", From: []From{only("input", "keys")}},
+		{ID: "keyboard", Title: "Keyboard", Help: "Its model, Num Lock and key repeat", From: []From{only("input", "keys")}},
 		{ID: "mouse", Title: "Mouse", Help: "Speed, scrolling, left-handed", From: []From{only("input", "mouse")}, Was: []string{"input"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Tapping, scrolling, off while typing", From: []From{only("input", "touchpad")}},
 		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, night light, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen"), only("look", "night")}, Was: []string{"screens"}},

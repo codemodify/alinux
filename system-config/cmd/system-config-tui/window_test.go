@@ -46,7 +46,11 @@ func (m *machine) Read(context.Context) ([]Section, error) {
 	return []Section{{ID: "clock", Title: "Clock", KeepWithin: m.guard, Fields: []Field{{ID: "now", Title: "Now", Kind: Text, ReadOnly: true},
 		{ID: "zone", Title: "Time zone", Kind: Choice, Required: true, Options: Options(zones...)}, {ID: "automatic", Title: "Automatic", Kind: Switch}},
 		Records: []Record{{Values: maps.Clone(m.clock)}},
-		Actions: []Action{{ID: "update", Title: "Update", Confirm: "Really update?", Long: true}}}, wifi}, nil
+		Actions: []Action{{ID: "update", Title: "Update", Confirm: "Really update?", Long: true}}}, wifi, {ID: "keys", Title: "Keyboard", Fields: []Field{
+		{ID: "repeat", Title: "Key repeat", Kind: Switch},
+		{ID: "delay", Title: "Delay", Kind: Number, Unit: "ms", Min: 100, Max: 2000, Required: true, Beside: true},
+		{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try},
+	}, Records: []Record{{Values: Values{"repeat": On, "delay": "600"}}}}}, nil
 }
 func (m *machine) Apply(_ context.Context, c Change) (*Request, error) {
 	m.mu.Lock()
@@ -110,20 +114,25 @@ func gone(t *testing.T, d *uitest.Driver, text string) {
 
 func TestChangeASettingByKeyboard(t *testing.T) {
 	m, _, d := start(t, 0)
-	d.Press("enter") // into the page: "Change…"
-	d.Press("enter")
-	see(t, d, "Apply", "Cancel")
+	d.Press("enter") // into the page: the time zone, shown as it is
+	see(t, d, "Apply", "Reset")
 	d.Press("enter") // the time zone's list
 	see(t, d, "Type to search")
 	d.Type("paris")
 	gone(t, d, "City01")
 	t.Log("\n" + d.Screen())
 	d.Press("enter")
-	see(t, d, "│  Europe/Paris")
+	see(t, d, "Europe/Paris", "Not applied: Date and time")
+	if m.zone() != "UTC" {
+		t.Fatal("applied before Apply:", m.zone())
+	}
 	d.Press("ctrl+s")
-	gone(t, d, "Apply")
-	if m.zone() != "Europe/Paris" {
-		t.Fatal(m.zone())
+	gone(t, d, "Not applied")
+	for deadline := time.Now().Add(10 * time.Second); m.zone() != "Europe/Paris"; time.Sleep(2 * time.Millisecond) {
+		d.Settle()
+		if time.Now().After(deadline) {
+			t.Fatal(m.zone())
+		}
 	}
 	t.Log("\n" + d.Screen())
 	d.Press("f2")
@@ -261,4 +270,10 @@ func TestChangesFromOutside(t *testing.T) {
 	m.clock["now"] = "midnight"
 	m.mu.Unlock()
 	see(t, d, "midnight")
+}
+
+func TestKeyboardSection(t *testing.T) {
+	_, _, d := start(t, 0)
+	see(t, d, "Key repeat delay (ms)", "600", "Test area", "Type here to test the settings")
+	t.Log("\n" + d.Screen())
 }

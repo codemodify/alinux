@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/codemodify/alinux/system-config/names"
 	. "github.com/codemodify/alinux/system-config/settings"
 )
 
@@ -299,11 +300,7 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 			{ID: "quiet", Title: "Off while typing", Kind: Switch},
 		}, Records: single(Values{"tap": SwitchValue(i.PadTap), "natural": SwitchValue(i.PadNatural), "quiet": SwitchValue(i.PadQuiet)})})
 	}
-	out = append(out, Section{ID: "keys", Title: "Keyboard", Export: true, Fields: []Field{
-		{ID: "delay", Title: "Wait before a held key repeats", Help: "Milliseconds", Kind: Number, Min: 100, Max: 2000, Required: true},
-		{ID: "rate", Title: "Repeats in a second", Kind: Number, Min: 1, Max: 100, Required: true},
-		{ID: "numlock", Title: "Num Lock at start", Kind: Switch},
-	}, Records: single(Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)})})
+	out = append(out, p.keys(i))
 	if p.d.draws() {
 		size := "1"
 		if i.PointerSize > 1 {
@@ -317,6 +314,40 @@ func (p pointer) Read(ctx context.Context) ([]Section, error) {
 		out = append(out, i.languages())
 	}
 	return out, nil
+}
+
+// keys is the keyboard: its kind, Num Lock and the key repeat, as KDE has them, and a
+// box to try them in.
+func (p pointer) keys(i input) Section {
+	s := Section{ID: "keys", Title: "Keyboard", Export: true}
+	values := Values{"delay": strconv.Itoa(i.RepeatDelay), "rate": strconv.Itoa(i.RepeatRate), "numlock": SwitchValue(i.NumLock)}
+	if models := p.models(); len(models) > 0 {
+		s.Fields = append(s.Fields, Field{ID: "model", Title: "Model", Help: "The kind of keyboard, for its extra keys", Kind: Choice, Options: models})
+		values["model"] = i.Model
+	}
+	s.Fields = append(s.Fields, Field{ID: "numlock", Title: "Num Lock on at start", Kind: Switch})
+	delay := Field{ID: "delay", Title: "Key repeat delay", Help: "How long a key is held before it repeats", Kind: Number, Unit: "ms", Min: 100, Max: 2000, Required: true}
+	rate := Field{ID: "rate", Title: "Key repeat rate", Kind: Number, Unit: "repeats/s", Min: 1, Max: 100, Required: true}
+	if p.d.draws() { // the switch, then its delay and rate on the same line
+		s.Fields = append(s.Fields, Field{ID: "repeat", Title: "Key repeat", Help: "A held key types again and again", Kind: Switch})
+		values["repeat"] = SwitchValue(!i.NoRepeat)
+		delay.Title, delay.Beside, rate.Title, rate.Beside = "Delay", true, "Rate", true
+	}
+	s.Fields = append(s.Fields, delay, rate, Field{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try})
+	s.Records = single(values)
+	return s
+}
+
+// models are the kinds of keyboard to choose from, where the desktop takes one.
+func (p pointer) models() []Option {
+	if !p.d.draws() {
+		return nil
+	}
+	models := names.KeyboardModels(p.h.path("/"))
+	if len(models) == 0 {
+		return nil
+	}
+	return append([]Option{{Value: "", Title: "The machine's"}}, models...)
 }
 
 var pointerSizes = Titled("1", "Usual", "1.5", "Large", "2", "Larger", "3", "Very large")
@@ -372,6 +403,15 @@ func (p pointer) Apply(ctx context.Context, c Change) (*Request, error) {
 		i.PadTap, i.PadNatural, i.PadQuiet = on("tap"), on("natural"), on("quiet")
 	case "keys":
 		i.RepeatDelay, i.RepeatRate, i.NumLock = number("delay"), number("rate"), on("numlock")
+		if p.d.draws() {
+			i.NoRepeat = !on("repeat")
+		}
+		if models := p.models(); len(models) > 0 {
+			if _, ok := FindOption(models, c.Values["model"]); !ok {
+				return nil, Errorf("model", "there is no such keyboard")
+			}
+			i.Model = c.Values["model"]
+		}
 	case "cursor":
 		if _, ok := FindOption(pointerSizes, c.Values["size"]); !ok || !p.d.draws() {
 			return nil, wrongRequest(c)

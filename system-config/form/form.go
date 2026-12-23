@@ -18,21 +18,39 @@ type Form struct {
 	fields []settings.Field
 	// OnChoose, when set, hears each choice the person makes from a list.
 	OnChoose func(field, value string)
+	// OnEdit, if set, hears every change of a value.
+	OnEdit func()
 }
 
 // manyOptions is where a list to search is better than a menu.
 const manyOptions = 12
 
-// New makes a form of the fields that can be changed, holding values.
+// New makes a form of the fields that can be changed, holding values. A number's
+// unit is named after its title, and a field beside another is named with it: "Key
+// repeat delay (ms)". A box to try things in is there, and holds no value.
 func New(fields []settings.Field, values settings.Values) *Form {
 	f := &Form{Form: widgets.NewForm()}
+	lead := "" // the title of the field the next one may be beside
 	for _, field := range fields {
-		if field.ReadOnly {
+		label := field.Title
+		if field.Beside && lead != "" {
+			label = lead + " " + strings.ToLower(label[:1]) + label[1:]
+		} else {
+			lead = field.Title
+		}
+		if field.Unit != "" {
+			label += " (" + field.Unit + ")"
+		}
+		if field.Kind == settings.Try {
+			f.AddField("try/"+field.ID, label, widgets.NewTextField(field.Help))
+			continue
+		}
+		if !field.Holds() {
 			continue
 		}
 		f.fields = append(f.fields, field)
 		input := f.newField(field)
-		item := f.AddField(field.ID, field.Title, input)
+		item := f.AddField(field.ID, label, input)
 		if field.Help != "" {
 			item.Help(field.Help)
 		}
@@ -45,6 +63,11 @@ func New(fields []settings.Field, values settings.Values) *Form {
 			}
 			return err
 		})
+		item.OnChange(func(any) {
+			if f.OnEdit != nil {
+				f.OnEdit()
+			}
+		})
 	}
 	return f
 }
@@ -53,6 +76,9 @@ func (form *Form) newField(f settings.Field) widgets.Field {
 	chosen := func(value any) {
 		if form.OnChoose != nil {
 			form.OnChoose(f.ID, toSetting(f, value))
+		}
+		if form.OnEdit != nil {
+			form.OnEdit()
 		}
 	}
 	switch f.Kind {

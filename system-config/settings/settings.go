@@ -21,6 +21,9 @@ const (
 	Number Kind = "number"
 	Switch Kind = "switch" // On or Off
 	Choice Kind = "choice"
+	// Try is a box to try the section's settings out in, as typing to feel the key
+	// repeat. It holds no value: nothing is read from it or sent.
+	Try Kind = "try"
 )
 
 const (
@@ -79,7 +82,15 @@ type Field struct {
 	// Default is what a form begins with where there is no value yet, as in an
 	// action's. It is only a proposal: a request without the field stays without.
 	Default string `json:"default,omitempty"`
+	// Unit follows a number wherever it is shown: "ms".
+	Unit string `json:"unit,omitempty"`
+	// Beside puts it on the line of the field before it: parts of one setting, as the
+	// key repeat's switch, its delay and its rate.
+	Beside bool `json:"beside,omitempty"`
 }
+
+// Holds tells whether it holds a value that can be changed.
+func (f Field) Holds() bool { return !f.ReadOnly && f.Kind != Try }
 
 // Start is the value a form shows first.
 func (f Field) Start(values Values) string {
@@ -103,6 +114,9 @@ func FindOption(options []Option, value string) (Option, bool) {
 func (f Field) Show(value string) string {
 	if o, ok := FindOption(f.Options, value); ok {
 		return o.Label()
+	}
+	if f.Unit != "" && value != "" {
+		return value + " " + f.Unit
 	}
 	return value
 }
@@ -232,7 +246,7 @@ func (s Section) Field(id string) (Field, bool) { return FindField(s.Fields, id)
 
 // Settable tells whether anything in the section can be changed.
 func (s Section) Settable() bool {
-	return slices.ContainsFunc(s.Fields, func(f Field) bool { return !f.ReadOnly })
+	return slices.ContainsFunc(s.Fields, Field.Holds)
 }
 
 func FindField(fields []Field, id string) (Field, bool) {
@@ -302,7 +316,7 @@ func Check(fields []Field, values Values, complete bool) error {
 		if !ok {
 			return Errorf(id, "there is no setting %q here", id)
 		}
-		if f.ReadOnly {
+		if !f.Holds() {
 			return Errorf(id, "%s can not be changed", f.Title)
 		}
 	}

@@ -174,7 +174,7 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 			} else if f.Kind != settings.Secret {
 				before[f.ID] = current.Values[f.ID]
 			}
-			if !f.ReadOnly {
+			if f.Holds() {
 				change.Values[f.ID] = v
 			}
 		}

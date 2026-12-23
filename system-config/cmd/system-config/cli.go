@@ -181,7 +181,7 @@ func (c *cli) print(a settings.Area) {
 				indent = "    "
 			}
 			for _, f := range s.Fields {
-				if f.Kind == settings.Secret || f.ReadOnly && r.Values[f.ID] == "" {
+				if f.Kind == settings.Secret || f.Kind == settings.Try || f.ReadOnly && r.Values[f.ID] == "" {
 					continue
 				}
 				name := ""
@@ -243,7 +243,7 @@ func facts(a settings.Area) (map[string]string, []string) {
 				values[at], order = r.Title, append(order, at)
 			}
 			for _, f := range s.Fields {
-				if f.Kind != settings.Secret {
+				if f.Kind != settings.Secret && f.Kind != settings.Try {
 					path := at + " " + f.ID
 					values[path], order = f.Show(r.Values[f.ID]), append(order, path)
 				}

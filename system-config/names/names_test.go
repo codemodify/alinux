@@ -34,4 +34,7 @@ func TestNames(t *testing.T) {
 	if keys[0].Label() != "English (US)" || keys[1].Label() != "de-latin1" || keys[2].Label() != "pc105" {
 		t.Errorf("keyboards: %v", keys)
 	}
+	if models := KeyboardModels(root); len(models) != 1 || models[0].Value != "pc105" || models[0].Label() != "Generic 105-key PC" {
+		t.Errorf("models: %v", models)
+	}
 }

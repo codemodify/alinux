@@ -249,3 +249,41 @@ func TestPointerSize(t *testing.T) {
 		t.Fatal("a size that is not offered was taken")
 	}
 }
+
+// The keyboard is set as KDE sets it: its kind, Num Lock, and the key repeat on one line.
+func TestKeyboard(t *testing.T) {
+	h, _ := host(t, map[string]string{"usr/share/X11/xkb/rules/base.lst": "! model\n  pc104           Generic 104-key PC\n  pc105           Generic 105-key PC\n\n! layout\n  us              English (US)\n"}, nil)
+	d := &fakeDesktop{in: input{RepeatRate: 25, RepeatDelay: 600}}
+	p := pointer{h, d}
+	sections, err := p.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(sections, func(s Section) bool { return s.ID == "keys" })
+	if i < 0 {
+		t.Fatal("no keyboard")
+	}
+	keys := sections[i]
+	var ids []string
+	for _, f := range keys.Fields {
+		ids = append(ids, f.ID)
+	}
+	if strings.Join(ids, " ") != "model numlock repeat delay rate try" {
+		t.Fatal(ids)
+	}
+	if f, _ := FindField(keys.Fields, "delay"); !f.Beside || f.Unit != "ms" || f.Show("200") != "200 ms" {
+		t.Fatal(f)
+	}
+	if f, _ := FindField(keys.Fields, "model"); len(f.Options) != 3 || keys.Records[0].Values["model"] != "" || keys.Records[0].Values["repeat"] != On {
+		t.Fatal(f.Options, keys.Records[0].Values)
+	}
+	if err := apply(t, p, Request{Section: "keys", Values: Values{"model": "pc105", "repeat": Off, "delay": "200"}}); err != nil || d.in.Model != "pc105" || !d.in.NoRepeat || d.in.RepeatDelay != 200 || d.in.RepeatRate != 25 {
+		t.Fatal(err, d.in)
+	}
+	if err := apply(t, p, Request{Section: "keys", Values: Values{"model": "nonesuch"}}); err == nil {
+		t.Fatal("a keyboard that is not there")
+	}
+	if err := Check(keys.Fields, Values{"try": "typed"}, false); err == nil {
+		t.Fatal("the test area was taken as a setting")
+	}
+}
