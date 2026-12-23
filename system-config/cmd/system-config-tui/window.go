@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,6 +41,9 @@ type window struct {
 	held  map[string]settings.Values
 	forms map[string]*form.Form // the records shown, by "area/section/record"
 	bar   *ui.Flex              // Reset and Apply, under the page
+	// approved is until when an administrator's approval of this program's changes
+	// holds, as the service said after the last change.
+	approved time.Time
 }
 
 // row is a line of the list: a page, or a group's heading (area is -1).
@@ -354,6 +358,11 @@ func (w *window) section(a settings.Area, s settings.Section, row int) ui.Widget
 	title := widgets.NewLabel(s.Title)
 	title.SetTone(widgets.ToneAccent)
 	column.Add(title)
+	if note := adminNote(s); note != "" {
+		mark := widgets.NewLabel(note)
+		mark.SetTone(widgets.ToneMuted)
+		column.Add(mark)
+	}
 	if s.Help != "" {
 		help := widgets.NewLabel(s.Help)
 		help.SetTone(widgets.ToneMuted)
@@ -486,6 +495,33 @@ func within(outer, widget ui.Widget) bool {
 	return false
 }
 
+// adminNote says what in a section asks for an administrator's password, if anything.
+func adminNote(s settings.Section) string {
+	actions := slices.ContainsFunc(s.Actions, func(a settings.Action) bool { return a.Admin }) ||
+		slices.ContainsFunc(s.Records, func(r settings.Record) bool {
+			return slices.ContainsFunc(r.Actions, func(a settings.Action) bool { return a.Admin })
+		})
+	switch {
+	case s.Admin && (len(s.Fields) > 0 || actions):
+		return "Changes here ask for an administrator's password"
+	case actions:
+		return "Some actions here ask for an administrator's password"
+	}
+	return ""
+}
+
+// approval says how long the approval of changes still holds, or "".
+func (w *window) approval() string {
+	left := time.Until(w.approved)
+	if left <= 0 {
+		return ""
+	}
+	if minutes := int((left + time.Minute - 1) / time.Minute); minutes > 1 {
+		return fmt.Sprintf("Approved for %d more minutes", minutes)
+	}
+	return "Approved for another minute"
+}
+
 // marks says in the status line which pages have values not applied yet.
 func (w *window) marks() {
 	var titles []string
@@ -497,18 +533,30 @@ func (w *window) marks() {
 			}
 		}
 	}
+	approval := w.approval()
 	if len(titles) == 0 {
-		w.status.SetText("")
+		if approval != "" {
+			approval += " "
+		}
+		w.status.SetText(approval)
 		return
 	}
 	text := "Not applied: " + strings.Join(titles, ", ")
+	admin := false
 	var commands []string // those of the page shown, as the command that does the same
 	for _, sec := range w.shown.Sections {
 		for _, r := range sec.Records {
 			if held := w.held[w.shown.ID+"/"+sec.ID+"/"+r.Key]; len(held) > 0 {
 				commands = append(commands, settings.Command(w.shown.ID, sec, r.Key, held))
+				admin = admin || sec.Admin
 			}
 		}
+	}
+	switch {
+	case admin && approval != "":
+		text += ". " + approval
+	case admin:
+		text += ". Apply asks for an administrator's password"
 	}
 	if len(commands) > 0 {
 		text += ". The same: " + strings.Join(commands, "; ")
@@ -719,7 +767,12 @@ func (w *window) apply(request settings.Request, title string, long bool, handle
 				progress.Add(text)
 			}
 		})
+		var left time.Duration
+		if a, ok := w.service.(rpc.Approvals); ok {
+			left, _ = a.Approval(context.Background())
+		}
 		return func() {
+			w.approved = time.Now().Add(left)
 			w.marks()
 			shown := handled != nil && handled(err)
 			var known *settings.Error

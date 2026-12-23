@@ -43,7 +43,7 @@ func (m *machine) Read(context.Context) ([]Section, error) {
 		wifi.Records = append(wifi.Records, Record{Key: n, Title: n, Values: Values{"state": state}, Actions: []Action{
 			{ID: "join", Title: "Connect", Fields: []Field{{ID: "password", Title: "Password", Kind: Secret, Required: true}}}}})
 	}
-	return []Section{{ID: "clock", Title: "Clock", KeepWithin: m.guard, Fields: []Field{{ID: "now", Title: "Now", Kind: Text, ReadOnly: true},
+	return []Section{{ID: "clock", Title: "Clock", KeepWithin: m.guard, Admin: true, Fields: []Field{{ID: "now", Title: "Now", Kind: Text, ReadOnly: true},
 		{ID: "zone", Title: "Time zone", Kind: Choice, Required: true, Options: Options(zones...)}, {ID: "automatic", Title: "Automatic", Kind: Switch}},
 		Records: []Record{{Values: maps.Clone(m.clock)}},
 		Actions: []Action{{ID: "update", Title: "Update", Confirm: "Really update?", Long: true}}}, wifi, {ID: "keys", Title: "Keyboard", Fields: []Field{
@@ -310,5 +310,24 @@ func TestAppsOneAfterAnother(t *testing.T) {
 	if typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"mute": On}) ||
 		!typed([]Field{{ID: "mute", Kind: Switch}, {ID: "volume", Kind: Number}}, Values{"volume": "4"}) {
 		t.Fatal("a switch waits, or a number half typed is taken")
+	}
+}
+
+func TestAdminMarks(t *testing.T) {
+	_, w, d := start(t, 0)
+	see(t, d, "Changes here ask for an administrator's password")
+	if note := adminNote(Section{Actions: []Action{{ID: "x", Admin: true}}}); note != "Some actions here ask for an administrator's password" {
+		t.Fatal(note)
+	}
+	if note := adminNote(Section{Fields: []Field{{ID: "x"}}}); note != "" {
+		t.Fatal(note)
+	}
+	w.approved = time.Now().Add(150 * time.Second)
+	if s := w.approval(); s != "Approved for 3 more minutes" {
+		t.Fatal(s)
+	}
+	w.approved = time.Now().Add(20 * time.Second)
+	if s := w.approval(); s != "Approved for another minute" {
+		t.Fatal(s)
 	}
 }
