@@ -42,6 +42,7 @@ func User(h *Host) []settings.Part {
 	}
 	if d != nil {
 		parts = append(parts, look{h: h, d: d, style: true, accent: hasProgram("clinux-shell"), config: userConfig()}, atLogin{h: h, config: userConfig()})
+		parts = append(parts, shortcuts{h, d})
 	}
 	if hasProgram("clinux-shell") {
 		parts = append(parts, notices{h: h, config: userConfig()}, seeing{h: h, config: userConfig()})

@@ -38,6 +38,7 @@ type directAnswer struct {
 	Typing    []string
 	Devices   []inputDevice
 	Looks     []frameLook
+	Shortcuts []binding
 }
 
 // inputDevice is a keyboard, mouse, touchpad, touchscreen or tablet as the desktop

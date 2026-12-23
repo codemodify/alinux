@@ -107,6 +107,8 @@ type wanted struct {
 	Remote *remoteDesk `json:"remote,omitempty"`
 	// Frames is the look of the frames round windows; nil is the desktop's own.
 	Frames *frames `json:"frames,omitempty"`
+	// Keys are the shortcuts changed, and the person's own; nil is all as they came.
+	Keys *keys `json:"keys,omitempty"`
 }
 
 // frames are the look of windows' frames: their border, title bar and buttons. Look is
@@ -190,7 +192,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames, Keys: old.Keys}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -217,6 +219,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 		w.Frames = now.Frames
 		if *w.Frames == (frames{}) {
 			w.Frames = nil
+		}
+	}
+	if now.Keys != nil {
+		w.Keys = now.Keys
+		if len(w.Keys.Changed) == 0 && len(w.Keys.Own) == 0 {
+			w.Keys = nil
 		}
 	}
 	if now.Remote != nil {

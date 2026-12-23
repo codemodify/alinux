@@ -53,7 +53,7 @@ func except(area string, sections ...string) From { return From{Area: area, Exce
 var Layout = []Group{
 	{ID: "hardware", Title: "This Machine", Pages: []Page{
 		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}, Related: []string{"updates", "users"}},
-		{ID: "keyboard", Title: "Keyboard", Help: "The keyboards plugged in, their model, Num Lock and key repeat", From: []From{only("peripherals", "keyboards"), only("input", "keys")}, Related: []string{"language", "accessibility"}},
+		{ID: "keyboard", Title: "Keyboard", Help: "The keyboards plugged in, their model, Num Lock and key repeat", From: []From{only("peripherals", "keyboards"), only("input", "keys")}, Related: []string{"shortcuts", "language", "accessibility"}},
 		{ID: "mouse", Title: "Mouse", Help: "Each mouse: speed, scrolling, left-handed", From: []From{only("peripherals", "mice")}, Was: []string{"input", "peripherals"}, Related: []string{"cursor", "touchpad"}},
 		{ID: "touchpad", Title: "Touchpad", Help: "Each touchpad: tapping, scrolling, off while typing", From: []From{only("peripherals", "touchpads")}, Devices: true, Related: []string{"mouse", "cursor"}},
 		{ID: "touchscreen", Title: "Touchscreen", Help: "Each touchscreen", From: []From{only("peripherals", "touchscreens")}, Devices: true, Related: []string{"monitors"}},
@@ -75,6 +75,7 @@ var Layout = []Group{
 		{ID: "fonts", Title: "Fonts", Help: "Size of text, and its faces", From: []From{only("look", "fonts")}, Related: []string{"theme", "accessibility", "monitors"}},
 		{ID: "wallpaper", Title: "Wallpaper", Help: "What is behind the windows", From: []From{only("look", "wallpaper")}, Related: []string{"theme", "lock"}},
 		{ID: "animations", Title: "Animations", Help: "How windows come and go", From: []From{only("look", "effects")}, Related: []string{"accessibility"}},
+		{ID: "shortcuts", Title: "Keyboard shortcuts", Help: "Every shortcut of the desktop in one place, and your own", From: []From{all("shortcuts")}, Related: []string{"keyboard", "accessibility"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}, Related: []string{"power", "users"}},
 		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, and less motion", From: []From{all("accessibility")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},

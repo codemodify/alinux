@@ -1,0 +1,129 @@
+package linux
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	. "github.com/codemodify/alinux/system-config/settings"
+)
+
+// keying is a desktop with two shortcuts, which refuses two things on the same keys,
+// as the desktop does.
+type keying struct{ *fakeDesktop }
+
+var cameWith = []binding{{Name: "Super+e", Title: "Files", Group: "Apps"}, {Name: "Super+q", Title: "Close", Group: "Windows"}}
+
+func (k keying) shortcuts(context.Context) ([]binding, error) {
+	out := slices.Clone(cameWith)
+	for i := range out {
+		out[i].Keys = out[i].Name
+		if k.saved.Keys != nil {
+			if v, ok := k.saved.Keys.Changed[out[i].Name]; ok {
+				out[i].Keys = v
+			}
+		}
+	}
+	return out, nil
+}
+
+func (k keying) show(ctx context.Context, all, now wanted, replace bool) error {
+	if all.Keys != nil {
+		taken := map[string]string{}
+		for _, b := range cameWith {
+			keys := b.Name
+			if v, ok := all.Keys.Changed[b.Name]; ok {
+				keys = v
+			}
+			for _, one := range strings.Split(keys, ",") {
+				if one = strings.TrimSpace(one); one == "" {
+				} else if other, ok := taken[one]; ok {
+					return Errorf("", "the desktop refused this: %s is %s already; give one of them other keys", one, other)
+				} else {
+					taken[one] = b.Title
+				}
+			}
+		}
+	}
+	return k.fakeDesktop.show(ctx, all, now, replace)
+}
+
+func TestShortcuts(t *testing.T) {
+	d, s := desk(t)
+	p := shortcuts{h: s.h, d: keying{d}}
+	read := func() []Section {
+		t.Helper()
+		sections, err := p.Read(ctx)
+		if err != nil || len(sections) != 2 {
+			t.Fatal(sections, err)
+		}
+		return sections
+	}
+	files, _ := read()[0].Record("Super+e")
+	if files.Title != "Files" || files.Values["keys"] != "Super+e" || files.Values["came"] != "Super+e" {
+		t.Fatalf("files is %+v", files)
+	}
+	if err := apply(t, p, Request{Section: "keys", Key: "Super+e", Values: Values{"group": "Apps", "keys": "Super+x", "came": "Super+e"}}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ = read()[0].Record("Super+e"); files.Values["keys"] != "Super+x" {
+		t.Fatal("not changed:", files)
+	}
+	err := apply(t, p, Request{Section: "keys", Key: "Super+q", Values: Values{"group": "Windows", "keys": "Super+x", "came": "Super+q"}})
+	if e, ok := err.(*Error); !ok || e.Field != "keys" || !strings.Contains(e.Message, "Super+x is Files already") {
+		t.Fatalf("a clash gives %v", err)
+	}
+	if d.saved.Keys == nil || d.saved.Keys.Changed["Super+q"] != "" || len(d.saved.Keys.Changed) != 1 {
+		t.Fatalf("the clash is kept: %+v", d.saved.Keys)
+	}
+
+	// Their own.
+	if err := apply(t, p, Request{Section: "own", Action: "add", Values: Values{"title": "Notes", "keys": "Super+n", "command": `editor '/home/me/my notes.txt'`}}); err != nil {
+		t.Fatal(err)
+	}
+	notes, ok := read()[1].Record("Notes")
+	if !ok || notes.Values["command"] != `editor '/home/me/my notes.txt'` {
+		t.Fatal("not added:", read()[1])
+	}
+	if c := d.saved.Keys.Own[0].Command; !slices.Equal(c, []string{"editor", "/home/me/my notes.txt"}) {
+		t.Fatalf("the command is %q", c)
+	}
+	if apply(t, p, Request{Section: "own", Action: "add", Values: Values{"title": "Notes", "keys": "Super+m", "command": "x"}}) == nil {
+		t.Error("two called Notes")
+	}
+	if err := apply(t, p, Request{Section: "own", Key: "Notes", Action: "remove"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "keys", Action: "defaults"}); err != nil {
+		t.Fatal(err)
+	}
+	if d.saved.Keys != nil {
+		t.Errorf("all as they came, yet saved: %+v", d.saved.Keys)
+	}
+	// A desktop that can not change them has no such page.
+	if sections, _ := (shortcuts{h: s.h, d: d}).Read(ctx); sections != nil {
+		t.Error("shortcuts without a desktop that has them:", sections)
+	}
+}
+
+func TestSplitCommand(t *testing.T) {
+	for line, want := range map[string][]string{
+		`firefox --private-window`: {"firefox", "--private-window"},
+		`a "b c" d\ e 'f\g'`:       {"a", "b c", "d e", `f\g`},
+		`  x  ''  `:                {"x", ""},
+	} {
+		got, err := splitCommand(line)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("%s: %q %v", line, got, err)
+		}
+		if again, _ := splitCommand(joinCommand(got)); !slices.Equal(again, got) {
+			t.Errorf("%s: written back as %s", line, joinCommand(got))
+		}
+	}
+	for _, bad := range []string{``, `   `, `a "b`, `a\`} {
+		if _, err := splitCommand(bad); err == nil {
+			t.Errorf("%q is taken", bad)
+		}
+	}
+}
