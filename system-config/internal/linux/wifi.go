@@ -73,7 +73,9 @@ func (p network) wifi(ctx context.Context) ([]Section, error) {
 		switch {
 		case state == "connected":
 			r.Actions = append(r.Actions, Action{ID: "leave", Title: "Disconnect"})
-		case signal != "" && kind != "8021x":
+		case signal != "" && kind == "8021x" && !known:
+			r.Actions = append(r.Actions, eapJoin()) // company Wi-Fi: a sign-in of its own
+		case signal != "":
 			join := Action{ID: "join", Title: "Connect"}
 			if !known && kind != "open" {
 				join.Fields = []Field{{ID: "password", Title: "Password", Kind: Secret, Required: true}}
@@ -170,9 +172,23 @@ func (p network) applyWifi(ctx context.Context, c Change) (*Request, error) {
 	case "leave":
 		return nil, p.h.call(ctx, iwd, station, iwd+".Station.Disconnect", nil)
 	case "forget":
-		return nil, p.h.call(ctx, iwd, known, iwd+".KnownNetwork.Forget", nil)
+		err = p.h.call(ctx, iwd, known, iwd+".KnownNetwork.Forget", nil)
+		p.unprovision(c.Key)
+		return nil, err
 	case "join":
-		if err = p.join(ctx, target, iwd+".Network.Connect", c.Values["password"]); err != nil {
+		password := c.Values["password"]
+		if c.Values["method"] != "" {
+			// Company Wi-Fi: iwd signs in with what the file says, and asks nothing.
+			if err = p.provision(c.Key, c.Values); err != nil {
+				return nil, err
+			}
+			password = ""
+		}
+		if err = p.join(ctx, target, iwd+".Network.Connect", password); err != nil {
+			if c.Values["method"] != "" {
+				p.unprovision(c.Key)
+				return nil, Errorf("identity", "could not sign in to %s: %v", c.Key, err)
+			}
 			return nil, err
 		}
 		if known != "" {
