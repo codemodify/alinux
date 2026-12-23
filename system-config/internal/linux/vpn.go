@@ -17,7 +17,8 @@ import (
 
 // vpn is the connections to private networks through the internet. WireGuard needs
 // nothing more than systemd-networkd: a tunnel is a .netdev and a .network file
-// of its own, made from the file a VPN provider gives (wg-quick's format).
+// of its own, made from the file a VPN provider gives (wg-quick's format). OpenVPN,
+// where it is installed, runs each as openvpn-client@NAME (openvpn.go).
 type vpn struct{ h *Host }
 
 func (vpn) About() Area {
@@ -45,11 +46,25 @@ func (p vpn) Read(ctx context.Context) ([]Section, error) {
 			{ID: "name", Title: "Name", Help: "What to call it, such as Office", Kind: Text, Required: true},
 			{ID: "config", Title: "WireGuard file", Help: "The .conf file, with [Interface] and [Peer]", Kind: File, Required: true},
 		}}}}
-	for _, c := range p.connections() {
-		r := Record{Key: c.link, Title: c.title, Values: Values{"kind": "WireGuard", "server": c.server, "start": SwitchValue(c.start)}}
+	if p.h.exists("usr/bin/openvpn") {
+		list.Actions = append(list.Actions, Action{ID: "openvpn", Title: "Add OpenVPN", Help: "From the .ovpn file your VPN provider gave you", Fields: []Field{
+			{ID: "name", Title: "Name", Help: "What to call it, such as Office", Kind: Text, Required: true},
+			{ID: "config", Title: "OpenVPN file", Help: "The .ovpn file, with its certificates inside", Kind: File, Required: true},
+			{ID: "user", Title: "User name", Help: "If the VPN asks for one", Kind: Text},
+			{ID: "password", Title: "Password", Help: "If the VPN asks for one", Kind: Secret},
+		}})
+	}
+	tunnels := p.connections()
+	for i := range tunnels {
+		tunnels[i].kind, tunnels[i].up = "WireGuard", p.up(tunnels[i].link)
+	}
+	tunnels = append(tunnels, p.openTunnels(ctx)...)
+	sort.SliceStable(tunnels, func(i, j int) bool { return tunnels[i].title < tunnels[j].title })
+	for _, c := range tunnels {
+		r := Record{Key: c.link, Title: c.title, Values: Values{"kind": c.kind, "server": c.server, "start": SwitchValue(c.start)}}
 		r.Values["state"] = "not connected"
 		action := Action{ID: "connect", Title: "Connect"}
-		if p.up(c.link) {
+		if c.up {
 			r.Values["state"] = "connected"
 			action = Action{ID: "disconnect", Title: "Disconnect"}
 		}
@@ -61,8 +76,8 @@ func (p vpn) Read(ctx context.Context) ([]Section, error) {
 
 // tunnel is a VPN connection made here.
 type tunnel struct {
-	link, title, server string
-	start               bool
+	link, title, server, kind string
+	start, up                 bool
 }
 
 func (p vpn) connections() []tunnel {
@@ -102,6 +117,9 @@ func (p vpn) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Section != "connections" {
 		return nil, wrongRequest(c)
 	}
+	if c.Action == "openvpn" || strings.HasPrefix(c.Key, openPrefix) {
+		return p.applyOpenVPN(ctx, c)
+	}
 	networkctl := func(args ...string) error {
 		_, err := p.h.Run(ctx, "", "networkctl", args...)
 		return err
@@ -113,7 +131,7 @@ func (p vpn) Apply(ctx context.Context, c Change) (*Request, error) {
 			return nil, err
 		}
 		title := strings.TrimSpace(c.Values["name"])
-		link := p.linkFor(title)
+		link := p.linkFor("wg-", title)
 		if err = p.writeWireGuard(ctx, link, title, w); err != nil {
 			return nil, err
 		}
@@ -178,21 +196,24 @@ func (p vpn) ours(link string) bool {
 	return strings.HasPrefix(p.h.read(vpnFile(link, ".netdev")), vpnMark)
 }
 
-// linkFor is a free link name for a tunnel's title: wg-office.
-func (p vpn) linkFor(title string) string {
+// linkFor is a free name for a tunnel's title, starting with prefix: wg-office.
+func (p vpn) linkFor(prefix, title string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(title) {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
 		}
 	}
-	base := "wg-" + b.String()
-	if base == "wg-" {
-		base = "wg-vpn"
+	base := prefix + b.String()
+	if base == prefix {
+		base += "vpn"
 	}
 	base = base[:min(len(base), 13)] // links have at most 15 letters; two for a number
 	link := base
-	for i := 2; p.h.exists(vpnFile(link, ".netdev")) || p.h.exists("sys/class/net/"+link); i++ {
+	taken := func(link string) bool {
+		return p.h.exists(vpnFile(link, ".netdev")) || p.h.exists("sys/class/net/"+link) || p.h.exists(openFile(link, ".conf"))
+	}
+	for i := 2; taken(link); i++ {
 		link = base + strconv.Itoa(i)
 	}
 	return link

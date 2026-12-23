@@ -61,7 +61,7 @@ var Layout = []Group{
 		{ID: "controllers", Title: "Game controllers", Help: "Gamepads, joysticks and wheels plugged in", From: []From{only("peripherals", "controllers")}, Devices: true, Related: []string{"bluetooth"}},
 		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, night light, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen"), only("look", "night")}, Was: []string{"screens"}, Related: []string{"wallpaper", "fonts", "power", "lock"}},
 		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}, Related: []string{"vpn", "firewall", "bluetooth"}},
-		{ID: "vpn", Title: "VPN", Help: "Connections to private networks through the internet: WireGuard", From: []From{all("vpn")}, Related: []string{"network", "firewall"}},
+		{ID: "vpn", Title: "VPN", Help: "Connections to private networks through the internet: WireGuard and OpenVPN", From: []From{all("vpn")}, Related: []string{"network", "firewall"}},
 		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}, Devices: true, Related: []string{"sound", "devices"}},
 		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}, Related: []string{"bluetooth", "notifications"}},
 		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}, Related: []string{"encryption", "devices"}},
