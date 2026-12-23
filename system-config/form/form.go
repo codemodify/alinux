@@ -91,6 +91,8 @@ func (form *Form) newField(f settings.Field) widgets.Field {
 		return widgets.NewSwitchField("")
 	case settings.Secret:
 		return widgets.NewPasswordField("Ctrl+R shows it")
+	case settings.File:
+		return widgets.NewTextField("The file's path, such as ~/Downloads/office.conf")
 	case settings.Number:
 		if f.Slide && f.Required && f.Max > f.Min {
 			// A level: a slider that reads its value with its unit.

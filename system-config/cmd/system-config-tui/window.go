@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -776,6 +778,17 @@ func (w *window) ask(title, submit string, fields []settings.Field, values setti
 	f.OnCancel(dialog.Close)
 	f.OnSubmit(func(map[string]any) {
 		request.Values = f.Settings()
+		// A file is sent as what it holds, read here with the person's rights.
+		for _, field := range fields {
+			if path := request.Values[field.ID]; field.Kind == settings.File && path != "" {
+				text, err := readSmall(path)
+				if err != nil {
+					f.ShowError(settings.Errorf(field.ID, "%v", err))
+					return
+				}
+				request.Values[field.ID] = text
+			}
+		}
 		if long {
 			dialog.Close()
 			w.apply(request, title, true, nil)
@@ -794,6 +807,25 @@ func (w *window) ask(title, submit string, fields []settings.Field, values setti
 	if len(f.Items()) > 0 {
 		ui.NodeOf(f.Items()[0].Field()).Focus()
 	}
+}
+
+// readSmall reads a file no larger than a settings file may be. A path may start
+// with ~/ for the home folder.
+func readSmall(path string) (string, error) {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		if home, err := os.UserHomeDir(); err == nil {
+			path = filepath.Join(home, rest)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", err
+	}
+	if info.Size() > settings.MaxFile {
+		return "", fmt.Errorf("%s is too large for a settings file", filepath.Base(path))
+	}
+	text, err := os.ReadFile(path)
+	return string(text), err
 }
 
 // apply makes a change. handled, which may be nil, hears how it went and reports

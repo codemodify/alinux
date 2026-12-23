@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -349,4 +351,18 @@ func TestLinks(t *testing.T) {
 		f := w.app.Focused()
 		return f != nil && strings.HasPrefix(ui.NodeOf(f).Name(), "rows/wifi")
 	})
+}
+
+func TestReadSmall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "office.conf"), []byte("[Interface]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := readSmall("~/office.conf"); text != "[Interface]\n" || err != nil {
+		t.Fatal(text, err)
+	}
+	if _, err := readSmall(filepath.Join(home, "none")); err == nil {
+		t.Fatal("a missing file is read")
+	}
 }

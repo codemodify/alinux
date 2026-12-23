@@ -256,7 +256,7 @@ function section(area, s) {
 }
 
 function table(area, s) {
-  const shown = s.fields.filter((f) => f.kind !== "secret" && !f.hidden && f.kind !== "try");
+  const shown = s.fields.filter((f) => f.kind !== "secret" && f.kind !== "file" && !f.hidden && f.kind !== "try");
   const head = el("tr", {}, el("th", { text: "Name" }), shown.map((f) => el("th", { text: f.title })), el("th", {}));
   const rows = (s.records || []).map((r) => {
     const fs = fieldsOf(s, r);
@@ -296,7 +296,7 @@ function fields(area, s, r, devices) {
     if (!has(r, f.id) || f.hidden) continue;
     if (f.read_only) {
       const v = r.values[f.id];
-      if (v && f.kind !== "secret") grid.append(el("div", { class: "label", text: f.title }), el("div", { text: show(f, v) }));
+      if (v && f.kind !== "secret" && f.kind !== "file") grid.append(el("div", { class: "label", text: f.title }), el("div", { text: show(f, v) }));
       line = null;
       continue;
     }
@@ -573,14 +573,21 @@ function act(area, s, r, a) {
       let control;
       if (f.kind === "choice") control = el("select", {}, (f.options || []).map((o) => el("option", { value: o.value, text: o.title || o.value })));
       else if (f.kind === "switch") { control = el("input", { type: "checkbox", class: "switch" }); control.checked = f.default === "on"; }
+      else if (f.kind === "file") control = el("input", { type: "file" }); // read here, sent as what it holds
       else control = el("input", { type: f.kind === "secret" ? "password" : f.kind === "number" ? "number" : "text", value: f.default || "" });
       inputs[f.id] = control;
       rows.append(el("label", { text: f.title }), control);
       if (f.help) rows.append(el("div", { class: "help", text: f.help }));
     }
-    dialog(a.title, [a.help ? el("p", { class: "muted", text: a.help }) : null, rows], [["Cancel", () => {}], [a.title, () => {
+    dialog(a.title, [a.help ? el("p", { class: "muted", text: a.help }) : null, rows], [["Cancel", () => {}], [a.title, async () => {
       const values = {};
-      for (const f of fields) values[f.id] = f.kind === "switch" ? (inputs[f.id].checked ? "on" : "off") : inputs[f.id].value;
+      for (const f of fields) {
+        if (f.kind === "file") {
+          const file = inputs[f.id].files[0];
+          if (file && file.size > 65536) { toast(file.name + " is too large for a settings file."); return; }
+          values[f.id] = file ? await file.text() : "";
+        } else values[f.id] = f.kind === "switch" ? (inputs[f.id].checked ? "on" : "off") : inputs[f.id].value;
+      }
       go(values);
     }, true]]);
     return;
