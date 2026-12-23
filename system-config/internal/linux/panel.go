@@ -27,6 +27,7 @@ type panelPrefs struct {
 	Quick      []string `json:"quick"`
 	Pinned     []string `json:"pinned,omitempty"`     // kept as the shell left them
 	Experience string   `json:"experience,omitempty"` // the one chosen last, in Experience
+	Order      []string `json:"order,omitempty"`      // the parts at the end, as dragged on the panel
 }
 
 // The panel's parts that can be turned off, as clinux-shell names them.

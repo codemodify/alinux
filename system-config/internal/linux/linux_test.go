@@ -1451,6 +1451,9 @@ func TestDock(t *testing.T) {
 	if dp := p.prefs(); !dp.Off || dp.Size != 64 {
 		t.Fatal("Familiar has no dock", dp)
 	}
+	if pp := (panel{h: h, config: "/home/a/.config"}).prefs(); !slices.Contains(pp.Order, "clock") {
+		t.Fatal("Familiar's clock is not at the end", pp.Order)
+	}
 	if err := apply(t, e, Request{Section: "experience", Values: Values{"now": "studio"}}); err != nil {
 		t.Fatal(err)
 	}
