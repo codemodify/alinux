@@ -1497,4 +1497,10 @@ func TestDock(t *testing.T) {
 	if dp := p.prefs(); dp.Off || dp.Edge != "bottom" || !dp.Magnify {
 		t.Fatal("Studio's dock", dp)
 	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"bar": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.prefs().Bar {
+		t.Error("the apps on the panel too, not kept")
+	}
 }

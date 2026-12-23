@@ -30,6 +30,7 @@ type dockPrefs struct {
 	Recent  int               `json:"recent,omitempty"`
 	Screens string            `json:"screens,omitempty"`
 	Labels  bool              `json:"labels,omitempty"`
+	Bar     bool              `json:"bar,omitempty"`
 	Spaces  string            `json:"spaces,omitempty"`
 	Buttons map[string]string `json:"buttons,omitempty"`
 	// Groups are the sub-docks, set on the dock itself; kept as they are.
@@ -95,7 +96,7 @@ func (p dock) Read(context.Context) ([]Section, error) {
 		recent = "0"
 	}
 	where := Section{ID: "where", Title: "Dock", Export: true,
-		Help: "While there is a dock, the panel does not show the apps: the dock does. On the panel's edge, it goes across from it",
+		Help: "While there is a dock, the panel does not show the apps, unless chosen below: the dock does. On the panel's edge, it goes across from it",
 		Fields: []Field{
 			{ID: "on", Title: "Dock", Kind: Switch},
 			{ID: "edge", Title: "Edge of the screen", Kind: Choice, Required: true,
@@ -116,7 +117,8 @@ func (p dock) Read(context.Context) ([]Section, error) {
 			{ID: "tint", Title: "Pictures", Kind: Choice, Required: true,
 				Options: Titled("none", "As they are", "accent", "In the accent colour", "grey", "Grey")},
 			{ID: "labels", Title: "Names beside the pictures", Help: "As a taskbar has them, on a dock at the bottom or the top", Kind: Switch},
-		}, Records: single(Values{"recent": recent, "screens": screens, "spaces": spaces, "glow": SwitchValue(dp.Looks.Glow), "reflect": SwitchValue(dp.Looks.Reflect), "tint": cmp.Or(dp.Looks.Tint, "none"), "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
+			{ID: "bar", Title: "Open apps on the panel too", Help: "At first only the dock shows them", Kind: Switch},
+		}, Records: single(Values{"recent": recent, "screens": screens, "spaces": spaces, "glow": SwitchValue(dp.Looks.Glow), "reflect": SwitchValue(dp.Looks.Reflect), "tint": cmp.Or(dp.Looks.Tint, "none"), "labels": SwitchValue(dp.Labels), "bar": SwitchValue(dp.Bar), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -209,6 +211,9 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 		}
 		if v, ok := c.Values["labels"]; ok {
 			dp.Labels = v == On
+		}
+		if v, ok := c.Values["bar"]; ok {
+			dp.Bar = v == On
 		}
 		if v, ok := c.Values["magnify"]; ok {
 			dp.Magnify = v == On

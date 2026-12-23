@@ -45,14 +45,14 @@ func familiarKeys() map[string]string {
 var experiences = []anExperience{
 	{id: "clinux", title: "clinux", about: "The panel at the top, the dock at the left, windows floating, clinux's own frames"},
 	{id: "familiar", title: "Familiar", about: "As Windows is: the panel at the bottom with the apps kept on it, Super and a number starts them",
-		panel: panelPrefs{Edge: "bottom", Off: []string{"workspaces", "menus"},
+		panel: panelPrefs{Edge: "bottom", Off: []string{"workspaces"},
 			Order: []string{"media", "language", "network", "bluetooth", "sound", "battery", "quick", "clock", "notifications"}}, dock: dockPrefs{Off: true}, frames: "fluent", keys: familiarKeys()},
-	{id: "studio", title: "Studio", about: "As macOS is: a floating panel at the top with the app's menus, a dock at the bottom, workspaces as dots, Mac frames",
+	{id: "studio", title: "Studio", about: "As macOS is: a floating panel at the top, a dock at the bottom, workspaces as dots, Mac frames",
 		panel: panelPrefs{Floating: true, Spaces: "dots", Off: []string{"windows"}}, dock: dockPrefs{Edge: "bottom", Magnify: true}, frames: "macos"},
 	{id: "workbench", title: "Workbench", about: "As KDE and GNOME are: the panel at the bottom with workspaces and windows, Breeze frames",
-		panel: panelPrefs{Edge: "bottom", Off: []string{"menus"}}, dock: dockPrefs{Off: true}, frames: "breeze6"},
+		panel: panelPrefs{Edge: "bottom"}, dock: dockPrefs{Off: true}, frames: "breeze6"},
 	{id: "keyboard", title: "Keyboard", about: "As Omarchy is: windows tiled, a thin panel of workspaces and status, everything by keys",
-		panel: panelPrefs{Off: []string{"apps", "windows", "menus"}, Fold: true}, dock: dockPrefs{Off: true}, arrange: "tile"},
+		panel: panelPrefs{Off: []string{"apps", "windows"}, Fold: true}, dock: dockPrefs{Off: true}, arrange: "tile"},
 }
 
 func (experience) About() Area {
