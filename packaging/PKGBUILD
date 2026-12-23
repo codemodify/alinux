@@ -69,7 +69,7 @@ package_system-config() {
   depends=(cryptsetup hwdata iproute2 kmod nftables pam systemd util-linux)
   optdepends=('iwd: Wi-Fi' 'bluez: Bluetooth' 'libpulse: sound' 'cups: printers' 'glibc-locales: all languages')
   local from="$ALINUX_SOURCE/system-config"
-  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-backup"
+  install -Dm755 -t "$pkgdir/usr/bin" "$srcdir/system-config" "$srcdir/system-configd" "$srcdir/system-config-tui" "$srcdir/system-config-wui" "$srcdir/system-backup" "$srcdir/system-wired-auth"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/systemd/*.service
   # Each person's own settings, such as sound and screens, from their login on.
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"

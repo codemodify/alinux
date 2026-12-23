@@ -40,6 +40,7 @@ func (p network) Read(ctx context.Context) ([]Section, error) {
 		{ID: "address", Title: "Address", Help: "For addresses set by hand, with the prefix length, such as 192.168.1.10/24. Separate several with spaces", Kind: Text},
 		{ID: "gateway", Title: "Gateway", Help: "For addresses set by hand: the router's address", Kind: Text},
 		{ID: "dns", Title: "Name servers", Help: "Empty uses those the network offers. Separate several with spaces", Kind: Text},
+		{ID: "signin", Title: "Company sign-in", Help: "802.1X, for a cable network that signs each machine in", Kind: Text, ReadOnly: true},
 	}}
 	names, err := p.links()
 	if err != nil {
@@ -48,7 +49,9 @@ func (p network) Read(ctx context.Context) ([]Section, error) {
 	for _, name := range names {
 		v := parseNetwork(p.h.read(networkFile(name)))
 		v["state"], v["current"] = p.state(name)
-		links.Records = append(links.Records, Record{Key: name, Title: name, Values: v})
+		r := Record{Key: name, Title: name, Values: v}
+		p.wiredRecord(name, &r)
+		links.Records = append(links.Records, r)
 	}
 	wireless, err := p.wifi(ctx)
 	if hotspot, ok := p.hotspot(ctx); ok {
@@ -165,6 +168,9 @@ func (p network) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, p.applyHotspot(ctx, c)
 	default:
 		return p.applyWifi(ctx, c)
+	}
+	if c.Action == "signin" || c.Action == "signout" {
+		return nil, p.applyWired(ctx, c)
 	}
 	if c.Action != "" {
 		return nil, wrongRequest(c)
