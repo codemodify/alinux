@@ -164,6 +164,8 @@ type effects struct {
 	Wobbly bool `json:"wobbly"` // a window that is dragged wobbles
 	// Vertical turns the cube up and down: the next workspace comes from below.
 	Vertical bool `json:"vertical,omitempty"`
+	// Genie pours a window put away into its picture on the dock; else it shrinks there.
+	Genie bool `json:"genie,omitempty"`
 }
 
 // usualEffects hold until something else is set; they are the desktop's own.

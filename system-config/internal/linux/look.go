@@ -398,11 +398,17 @@ func (p look) effects() (Section, error) {
 	case now.Slide:
 		turn = "slide"
 	}
+	away := "scale"
+	if now.Genie {
+		away = "genie"
+	}
 	return Section{ID: "effects", Title: "Effects", Export: true, Fields: []Field{
 		{ID: "fade", Title: "Windows fade in", Kind: Switch},
 		{ID: "turn", Title: "Going to another workspace", Kind: Choice, Required: true, Options: turns},
 		{ID: "wobbly", Title: "Windows wobble as they are dragged", Kind: Switch},
-	}, Records: single(Values{"fade": SwitchValue(now.Fade), "turn": turn, "wobbly": SwitchValue(now.Wobbly)})}, err
+		{ID: "away", Title: "A window put away goes into the dock", Kind: Choice, Required: true,
+			Options: Titled("scale", "Shrinking", "genie", "As a genie")},
+	}, Records: single(Values{"fade": SwitchValue(now.Fade), "turn": turn, "wobbly": SwitchValue(now.Wobbly), "away": away})}, err
 }
 
 func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
@@ -445,7 +451,7 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 		if _, known := FindOption(turns, turn); !known {
 			return nil, wrongRequest(c)
 		}
-		e := effects{Fade: c.Values["fade"] == On, Slide: turn == "slide", Cube: turn == "cube" || turn == "cube-up", Vertical: turn == "cube-up", Wobbly: c.Values["wobbly"] == On}
+		e := effects{Fade: c.Values["fade"] == On, Slide: turn == "slide", Cube: turn == "cube" || turn == "cube-up", Vertical: turn == "cube-up", Wobbly: c.Values["wobbly"] == On, Genie: c.Values["away"] == "genie"}
 		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Effects: &e})
 	}
 	if c.Values["style"] != "dark" && c.Values["style"] != "light" {
