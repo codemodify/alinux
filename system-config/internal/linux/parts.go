@@ -45,7 +45,7 @@ func User(h *Host) []settings.Part {
 		parts = append(parts, shortcuts{h, d})
 	}
 	if hasProgram("clinux-shell") {
-		parts = append(parts, notices{h: h, config: userConfig()}, seeing{h: h, config: userConfig()})
+		parts = append(parts, notices{h: h, config: userConfig()}, seeing{h: h, config: userConfig()}, applets{h: h, config: userConfig(), data: userData()})
 		if d != nil {
 			parts = append(parts, showing{h, d})
 		}

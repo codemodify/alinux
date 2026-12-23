@@ -1275,3 +1275,34 @@ func TestSignIn(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Panel add-ons: those installed are listed, the person's own first, and turned on in
+// the order chosen.
+func TestApplets(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		"/home/a/.local/share/clinux/applets/weather.json": `{"title":"Weather (mine)","command":["w"],"sandbox":"weather"}`,
+		"usr/share/clinux/applets/weather.json":            `{"title":"Weather","command":["w"]}`,
+		"usr/share/clinux/applets/clock.json":              `{"title":"A clock","about":"The time elsewhere","command":["c"],"place":"middle"}`,
+		"usr/share/clinux/applets/broken.json":             `{"title":"Broken"}`,
+		"/home/a/.config/clinux/applets.json":              `{"on":["clock"]}`,
+	}, nil)
+	p := applets{h: h, config: "/home/a/.config", data: "/home/a/.local/share"}
+	sections, _ := p.Read(ctx)
+	r := sections[0].Records
+	if len(r) != 2 || r[0].Key != "clock" || r[0].Values["on"] != On || r[0].Values["place"] != "Beside the clock" ||
+		r[1].Title != "Weather (mine)" || r[1].Values["sandbox"] != "Its sandbox, weather" {
+		t.Fatal(r)
+	}
+	if err := apply(t, p, Request{Section: "applets", Key: "broken", Values: Values{"on": On}}); err == nil {
+		t.Fatal("a broken add-on was turned on")
+	}
+	if err := apply(t, p, Request{Section: "applets", Key: "weather", Values: Values{"on": On}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := apply(t, p, Request{Section: "applets", Key: "clock", Values: Values{"on": Off}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.prefs().On; !slices.Equal(got, []string{"weather"}) {
+		t.Fatal(got)
+	}
+}
