@@ -55,6 +55,11 @@ func (p firewall) rules() (firewallRules, error) {
 	return r, nil
 }
 
+// validDevice is a network device's name, as the kernel allows them.
+var validDeviceName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
+
+func validDevice(name string) bool { return validDeviceName.MatchString(name) }
+
 var portRange = regexp.MustCompile(`^(\d{1,5})(?:-(\d{1,5}))?$`)
 
 func validPorts(s string) bool {
@@ -70,8 +75,10 @@ func validPorts(s string) bool {
 	return first >= 1 && first <= last && last <= 65535
 }
 
-// ruleset is the rules for nft. It has a table of its own and leaves others be.
-func (r firewallRules) ruleset() (string, error) {
+// ruleset is the rules for nft. It has a table of its own and leaves others be. Nothing
+// comes in through the devices on public networks but answers and the network's own
+// help (DHCPv6), whatever is opened.
+func (r firewallRules) ruleset(public ...string) (string, error) {
 	// Naming the table first makes deleting it work when it does not exist.
 	b := strings.Builder{}
 	b.WriteString("table inet system_config\ndelete table inet system_config\n")
@@ -87,6 +94,12 @@ func (r firewallRules) ruleset() (string, error) {
 		meta l4proto { icmp, ipv6-icmp } accept
 		ip6 saddr fe80::/10 udp dport 546 accept
 `)
+	for _, device := range public {
+		if !validDevice(device) {
+			return "", fmt.Errorf("%q is not a network device", device)
+		}
+		fmt.Fprintf(&b, "\t\tiifname %q drop\n", device)
+	}
 	open := map[string]bool{}
 	for _, name := range r.Remote {
 		if s, ok := remoteServer(name); ok && !open[s.port] {
@@ -118,7 +131,8 @@ func LoadFirewall(ctx context.Context, h *Host) error {
 		// Unreadable rules must not leave the machine open.
 		r = firewallRules{Enabled: true}
 	}
-	text, ruleErr := r.ruleset()
+	public, _ := h.shield(ctx)
+	text, ruleErr := r.ruleset(public...)
 	if ruleErr != nil {
 		err = ruleErr
 		text, _ = firewallRules{Enabled: true}.ruleset()
@@ -154,7 +168,8 @@ func portFields() []Field {
 
 // put makes rules hold now and from the next start on.
 func (p firewall) put(ctx context.Context, r firewallRules) error {
-	rules, err := r.ruleset()
+	public, _ := p.h.shield(ctx)
+	rules, err := r.ruleset(public...)
 	if err != nil {
 		return err
 	}

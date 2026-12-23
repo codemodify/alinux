@@ -113,6 +113,9 @@ func (h *Host) bus(ctx context.Context) (*dbus.Conn, error) {
 	if h.conn != nil && h.conn.Err() == nil {
 		return h.conn, nil
 	}
+	if h.Connect == nil {
+		return nil, errors.New("this machine has no system bus")
+	}
 	conn, err := h.Connect(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to the system bus: %w", err)

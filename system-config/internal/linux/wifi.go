@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"time"
 
@@ -52,7 +53,10 @@ func (p network) wifi(ctx context.Context) ([]Section, error) {
 	list := Section{ID: "wifi", Title: "Wi-Fi networks", List: true, Fields: []Field{
 		{ID: "state", Title: "State", Kind: Text, ReadOnly: true},
 		{ID: "signal", Title: "Signal", Kind: Text, ReadOnly: true},
-		{ID: "security", Title: "Security", Kind: Text, ReadOnly: true}}}
+		{ID: "security", Title: "Security", Kind: Text, ReadOnly: true},
+		{ID: "public", Title: "Public network", Help: "As in a café or an airport: nothing here can be reached from it, not even ports opened or remote shells", Kind: Switch},
+		{ID: "metered", Title: "Paid by the amount", Help: "As a phone's: programs that download by themselves wait for another network", Kind: Switch}}}
+	prefs := p.h.networkPrefs()
 	if station == "" {
 		return []Section{radio}, nil
 	}
@@ -69,7 +73,11 @@ func (p network) wifi(ctx context.Context) ([]Section, error) {
 			return
 		}
 		shown[name] = true
-		r := Record{Key: name, Title: name, Values: Values{"state": state, "signal": signal, "security": security(kind)}}
+		r := Record{Key: name, Title: name, Values: Values{"state": state, "signal": signal, "security": security(kind),
+			"public": SwitchValue(prefs.public(name, kind)), "metered": SwitchValue(prefs["wifi:"+name].Metered)}}
+		if !known { // kept for the networks it knows
+			r.Lacks = []string{"public", "metered"}
+		}
 		switch {
 		case state == "connected":
 			r.Actions = append(r.Actions, Action{ID: "leave", Title: "Disconnect"})
@@ -117,7 +125,7 @@ func security(kind string) string {
 	case "open":
 		return "none"
 	case "8021x":
-		return "company login (not supported yet)"
+		return "company login"
 	case "wep":
 		return "WEP (obsolete)"
 	}
@@ -145,6 +153,9 @@ func (p network) applyWifi(ctx context.Context, c Change) (*Request, error) {
 	}
 	if c.Section != "wifi" || station == "" {
 		return nil, wrongRequest(c)
+	}
+	if c.Action == "" && (c.Changed("public") || c.Changed("metered")) {
+		return nil, p.networkKind(ctx, c)
 	}
 	var target, known dbus.ObjectPath
 	for path, interfaces := range all {
@@ -249,4 +260,23 @@ func (p network) join(ctx context.Context, path dbus.ObjectPath, method, passwor
 		return fmt.Errorf("could not connect: %w", explain(err))
 	}
 	return err
+}
+
+// networkKind keeps whether a known network is public and paid by the amount, and has
+// the firewall and the metered mark follow at once.
+func (p network) networkKind(ctx context.Context, c Change) error {
+	prefs := p.h.networkPrefs()
+	pref := prefs["wifi:"+c.Key]
+	public := c.Values["public"] == On
+	pref.Public, pref.Metered = &public, c.Values["metered"] == On
+	prefs["wifi:"+c.Key] = pref
+	if err := p.h.saveNetworkPrefs(prefs); err != nil {
+		return err
+	}
+	if _, metered := p.h.shield(ctx); metered {
+		p.h.write(meteredFile, "The network now is paid by the amount: download only what is asked for.\n", 0o644)
+	} else {
+		os.Remove(p.h.path(meteredFile))
+	}
+	return LoadFirewall(ctx, p.h)
 }
