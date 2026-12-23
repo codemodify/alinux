@@ -26,6 +26,16 @@ system-config import setup.json
 
 - **Anyone can look. A change needs an administrator** (a member of `wheel`), whose password is asked for. Making the machine sleep, restart or turn off needs only being at it.
   After three wrong passwords the account is locked for ten minutes, as with `sudo`.
+  The windows mark what will ask with a lock before you click, and say how long an
+  approval still holds: five minutes, for the program that obtained it.
+- **Try before you keep.** `--try` (and Try beside Apply) changes a setting for this
+  session only: it goes back at the end of the session unless it is kept.
+- **The same as a command.** Beside Apply the windows show the `system-config` command
+  that makes the change set, to copy into a script.
+- **Links.** Each page ends with links to the pages people look for next, and a link
+  `settings:PAGE` or `settings:PAGE/SECTION` (as `settings:power/battery`) opens Settings
+  there from any app, notice or terminal (`clinux-settings`, `system-config-tui` and the
+  web Settings' `#PAGE/SECTION` take the same).
 - **A change that could cut you off reverses itself.** This covers network connections,
   the firewall, airplane mode and screens. Confirm it within 60 seconds (20 for screens), or the old
   setting returns, even if the interface is gone or the settings service stops meanwhile.
