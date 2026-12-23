@@ -1413,6 +1413,12 @@ func TestDock(t *testing.T) {
 	if err := apply(t, p, Request{Section: "where", Values: Values{"spaces": "some"}}); err == nil {
 		t.Fatal("some workspaces")
 	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"glow": On, "tint": "grey"}}); err != nil || !p.prefs().Looks.Glow || p.prefs().Looks.Tint != "grey" {
+		t.Fatal("the looks", err, p.prefs().Looks)
+	}
+	if err := apply(t, p, Request{Section: "where", Values: Values{"tint": "pink"}}); err == nil {
+		t.Fatal("pink")
+	}
 	groups := `[{"name":"Group","apps":["mail"]}]`
 	dp := p.prefs()
 	dp.Groups = json.RawMessage(groups)

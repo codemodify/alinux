@@ -1,6 +1,7 @@
 package linux
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"path/filepath"
@@ -33,6 +34,11 @@ type dockPrefs struct {
 	Buttons map[string]string `json:"buttons,omitempty"`
 	// Groups are the sub-docks, set on the dock itself; kept as they are.
 	Groups json.RawMessage `json:"groups,omitempty"`
+	Looks  struct {
+		Reflect bool   `json:"reflect,omitempty"`
+		Glow    bool   `json:"glow,omitempty"`
+		Tint    string `json:"tint,omitempty"`
+	} `json:"looks,omitempty"`
 }
 
 // dockButtons are what each button can do on an app on the dock, the first as at first,
@@ -105,8 +111,12 @@ func (p dock) Read(context.Context) ([]Section, error) {
 				Options: Titled("all", "On each, with its own windows", "main", "On the first, with every window")},
 			{ID: "spaces", Title: "Workspaces", Kind: Choice, Required: true,
 				Options: Titled("all", "Windows of every workspace", "this", "Only the workspace shown")},
+			{ID: "glow", Title: "Glow", Help: "An open app lit in its picture's own colour", Kind: Switch},
+			{ID: "reflect", Title: "Reflections", Help: "The pictures mirrored below them, on a dock at the bottom", Kind: Switch},
+			{ID: "tint", Title: "Pictures", Kind: Choice, Required: true,
+				Options: Titled("none", "As they are", "accent", "In the accent colour", "grey", "Grey")},
 			{ID: "labels", Title: "Names beside the pictures", Help: "As a taskbar has them, on a dock at the bottom or the top", Kind: Switch},
-		}, Records: single(Values{"recent": recent, "screens": screens, "spaces": spaces, "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
+		}, Records: single(Values{"recent": recent, "screens": screens, "spaces": spaces, "glow": SwitchValue(dp.Looks.Glow), "reflect": SwitchValue(dp.Looks.Reflect), "tint": cmp.Or(dp.Looks.Tint, "none"), "labels": SwitchValue(dp.Labels), "on": SwitchValue(!dp.Off), "edge": edge, "hide": hide, "size": strconv.Itoa(size), "magnify": SwitchValue(dp.Magnify)})}
 	parts := Section{ID: "parts", Title: "Parts", List: true, Export: true, Fields: []Field{{ID: "shown", Title: "Shown", Kind: Switch}}}
 	for _, part := range dockParts {
 		parts.Records = append(parts.Records, Record{Key: part.id, Title: part.title,
@@ -180,6 +190,21 @@ func (p dock) Apply(_ context.Context, c Change) (*Request, error) {
 				dp.Spaces = "this"
 			default:
 				return nil, Errorf("spaces", "every workspace, or the one shown")
+			}
+		}
+		if v, ok := c.Values["glow"]; ok {
+			dp.Looks.Glow = v == On
+		}
+		if v, ok := c.Values["reflect"]; ok {
+			dp.Looks.Reflect = v == On
+		}
+		if v, ok := c.Values["tint"]; ok {
+			if !slices.Contains([]string{"none", "accent", "grey"}, v) {
+				return nil, Errorf("tint", "as they are, in the accent colour, or grey")
+			}
+			dp.Looks.Tint = v
+			if v == "none" {
+				dp.Looks.Tint = ""
 			}
 		}
 		if v, ok := c.Values["labels"]; ok {
