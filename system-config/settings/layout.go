@@ -71,6 +71,7 @@ var Layout = []Group{
 		{ID: "power", Title: "Power", Help: "Battery, sleep, restart, hibernation", From: []From{except("power", "screen")}, Related: []string{"monitors", "lock"}},
 	}},
 	{ID: "desktop", Title: "Desktop", Pages: []Page{
+		{ID: "experience", Title: "Experience", Help: "The desktop as one you know, in one choice", From: []From{all("experience")}, Related: []string{"panel", "theme", "shortcuts"}},
 		{ID: "theme", Title: "Theme", Help: "Dark or light windows, and the accent colour", From: []From{only("look", "style"), only("look", "accent")}, Was: []string{"look"}, Related: []string{"wallpaper", "fonts", "accessibility"}},
 		{ID: "cursor", Title: "Pointer", Help: "The size of the mouse pointer", From: []From{only("input", "cursor")}, Related: []string{"mouse", "accessibility"}},
 		{ID: "fonts", Title: "Fonts", Help: "Size of text, and its faces", From: []From{only("look", "fonts")}, Related: []string{"theme", "accessibility", "monitors"}},

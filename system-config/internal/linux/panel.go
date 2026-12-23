@@ -18,13 +18,15 @@ type panel struct {
 }
 
 type panelPrefs struct {
-	Edge     string   `json:"edge,omitempty"`
-	Floating bool     `json:"floating,omitempty"`
-	Hide     bool     `json:"hide,omitempty"`
-	Off      []string `json:"off,omitempty"`
-	Fold     bool     `json:"fold,omitempty"`
-	Spaces   string   `json:"spaces,omitempty"`
-	Pinned   []string `json:"pinned,omitempty"` // kept as the shell left them
+	Edge       string   `json:"edge,omitempty"`
+	Floating   bool     `json:"floating,omitempty"`
+	Hide       bool     `json:"hide,omitempty"`
+	Off        []string `json:"off,omitempty"`
+	Fold       bool     `json:"fold,omitempty"`
+	Spaces     string   `json:"spaces,omitempty"`
+	Quick      []string `json:"quick"`
+	Pinned     []string `json:"pinned,omitempty"`     // kept as the shell left them
+	Experience string   `json:"experience,omitempty"` // the one chosen last, in Experience
 }
 
 // The panel's parts that can be turned off, as clinux-shell names them.

@@ -116,6 +116,9 @@ type wanted struct {
 	Keys *keys `json:"keys,omitempty"`
 	// Colours is a colour filter; nil is none.
 	Colours *screenFilter `json:"colours,omitempty"`
+	// Arrange is how a workspace arranges its windows at first: "tile", "strip" or
+	// "stages"; nil is floating.
+	Arrange *string `json:"arrange,omitempty"`
 }
 
 // frames are the look of windows' frames: their border, title bar and buttons. Look is
@@ -199,7 +202,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames, Keys: old.Keys, Colours: old.Colours}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames, Keys: old.Keys, Colours: old.Colours, Arrange: old.Arrange}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -238,6 +241,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 		w.Keys = now.Keys
 		if len(w.Keys.Changed) == 0 && len(w.Keys.Own) == 0 {
 			w.Keys = nil
+		}
+	}
+	if now.Arrange != nil {
+		w.Arrange = now.Arrange
+		if *w.Arrange == "" {
+			w.Arrange = nil
 		}
 	}
 	if now.Remote != nil {

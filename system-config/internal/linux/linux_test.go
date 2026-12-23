@@ -1328,3 +1328,35 @@ func TestPanel(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// An experience sets the panel, keeping the apps pinned, and the desktop's frames, keys
+// and arrangement, keeping the person's own shortcuts.
+func TestExperience(t *testing.T) {
+	h, _ := host(t, map[string]string{"/home/a/.config/clinux/panel.json": `{"pinned":["firefox"],"edge":"left"}`}, nil)
+	d := &fakeDesktop{}
+	p := experience{h: h, d: d, config: "/home/a/.config"}
+	sections, _ := p.Read(ctx)
+	if sections[0].Records[0].Values["now"] != "clinux" || len(sections[0].Fields[0].Options) != len(experiences) {
+		t.Fatal(sections)
+	}
+	if err := apply(t, p, Request{Section: "experience", Values: Values{"now": "beos"}}); err == nil {
+		t.Fatal("an experience that is not there")
+	}
+	if err := apply(t, p, Request{Section: "experience", Values: Values{"now": "familiar"}}); err != nil {
+		t.Fatal(err)
+	}
+	pp := panel{h: h, config: "/home/a/.config"}.prefs()
+	if pp.Edge != "bottom" || !slices.Equal(pp.Pinned, []string{"firefox"}) || pp.Experience != "familiar" {
+		t.Fatalf("%+v", pp)
+	}
+	w, _ := h.wanted()
+	if w.Frames == nil || w.Frames.Look != "fluent" || w.Keys == nil || w.Keys.Changed["Super+Alt+1"] != "Super+1" || w.Arrange != nil {
+		t.Fatalf("%+v", w)
+	}
+	if err := apply(t, p, Request{Section: "experience", Values: Values{"now": "keyboard"}}); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ = h.wanted(); w.Frames != nil || w.Keys != nil || w.Arrange == nil || *w.Arrange != "tile" {
+		t.Fatalf("%+v", w)
+	}
+}
