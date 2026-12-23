@@ -69,11 +69,24 @@ function drawSidebar() {
   const list = $("pages");
   list.replaceChildren();
   let group = null;
+  const hide = localStorage.getItem("hideMissing") === "1";
+  const missing = state.areas.some((a) => a.absent);
   for (const a of state.areas) {
     if (typed && !(a.title + " " + (a.help || "")).toLowerCase().includes(typed)) continue;
+    if (hide && a.absent && a.id !== state.current) continue;
     if ((a.group_title || "") !== group) {
       group = a.group_title || "";
-      if (group) list.append(el("li", { class: "group", text: group }));
+      if (group) {
+        const heading = el("li", { class: "group", text: group });
+        if (a.group === "hardware" && missing) {
+          // Hides the pages of devices this machine has none of, or shows them again.
+          heading.append(el("button", { type: "button", class: "eye", text: hide ? "Show all" : "Hide missing",
+            title: hide ? "Show pages of devices this machine does not have" : "Hide pages of devices this machine does not have",
+            "aria-pressed": String(hide),
+            onclick: () => { localStorage.setItem("hideMissing", hide ? "0" : "1"); drawSidebar(); } }));
+        }
+        list.append(heading);
+      }
     }
     const link = el("a", { href: "#" + encodeURIComponent(a.id), text: a.title, title: a.help || "",
       onclick: (ev) => { ev.preventDefault(); leaving(() => open(a.id)); } });

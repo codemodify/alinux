@@ -93,3 +93,6 @@ dialog .buttons { justify-content: flex-end; }
   .rows > label, .rows > .label { text-align: left; }
   .help, .wrong { grid-column: 1; }
 }
+.group { display: flex; align-items: center; justify-content: space-between; }
+.group .eye { font: inherit; font-size: 11px; font-weight: normal; text-transform: none; padding: 1px 8px; border-radius: 10px;
+  border: 1px solid var(--line); background: transparent; color: inherit; cursor: pointer; }

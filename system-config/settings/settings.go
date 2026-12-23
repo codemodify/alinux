@@ -212,9 +212,12 @@ type Area struct {
 	Title string `json:"title"`
 	Help  string `json:"help,omitempty"`
 	// Group is the heading it is shown under, from Layout; "" for none.
-	Group      string    `json:"group,omitempty"`
-	GroupTitle string    `json:"group_title,omitempty"`
-	Sections   []Section `json:"sections,omitempty"`
+	Group      string `json:"group,omitempty"`
+	GroupTitle string `json:"group_title,omitempty"`
+	// Absent is a page about devices this machine has none of now, as a drawing
+	// tablet: it says so if opened, and an interface may leave it out of its list.
+	Absent   bool      `json:"absent,omitempty"`
+	Sections []Section `json:"sections,omitempty"`
 }
 
 // Request changes the values of a record, or runs an action when Action is set.

@@ -64,6 +64,12 @@ func TestPages(t *testing.T) {
 	if !slices.Equal(ids, want) {
 		t.Fatalf("pages %v, want %v", ids, want)
 	}
+	// Those of devices there are none of are marked, for an interface to leave out.
+	for _, a := range areas {
+		if absent := a.ID == "touchscreen" || a.ID == "tablet" || a.ID == "controllers"; a.Absent != absent {
+			t.Errorf("%s is absent: %v", a.ID, a.Absent)
+		}
+	}
 
 	sections := func(a settings.Area) string {
 		var s []string

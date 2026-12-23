@@ -18,6 +18,9 @@ type Page struct {
 	From  []From
 	// Was are the IDs it had before, still understood: "screens" for Monitors.
 	Was []string
+	// Devices pages are about devices a machine may not have, as a drawing tablet: an
+	// interface may leave them out while there is none (Area.Absent).
+	Devices bool
 }
 
 // From is an area a page shows; only some of its sections, if Sections is set, or
@@ -49,13 +52,13 @@ var Layout = []Group{
 		{ID: "about", Title: "About", Help: "Its name, what it runs, and what it is made of", From: []From{all("machine"), except("hardware", "usb")}, Was: []string{"machine", "hardware"}},
 		{ID: "keyboard", Title: "Keyboard", Help: "The keyboards plugged in, their model, Num Lock and key repeat", From: []From{only("peripherals", "keyboards"), only("input", "keys")}},
 		{ID: "mouse", Title: "Mouse", Help: "Each mouse: speed, scrolling, left-handed", From: []From{only("peripherals", "mice")}, Was: []string{"input", "peripherals"}},
-		{ID: "touchpad", Title: "Touchpad", Help: "Each touchpad: tapping, scrolling, off while typing", From: []From{only("peripherals", "touchpads")}},
-		{ID: "touchscreen", Title: "Touchscreen", Help: "Each touchscreen", From: []From{only("peripherals", "touchscreens")}},
-		{ID: "tablet", Title: "Drawing tablet", Help: "Each drawing tablet and its pen", From: []From{only("peripherals", "tablets")}},
-		{ID: "controllers", Title: "Game controllers", Help: "Gamepads, joysticks and wheels plugged in", From: []From{only("peripherals", "controllers")}},
+		{ID: "touchpad", Title: "Touchpad", Help: "Each touchpad: tapping, scrolling, off while typing", From: []From{only("peripherals", "touchpads")}, Devices: true},
+		{ID: "touchscreen", Title: "Touchscreen", Help: "Each touchscreen", From: []From{only("peripherals", "touchscreens")}, Devices: true},
+		{ID: "tablet", Title: "Drawing tablet", Help: "Each drawing tablet and its pen", From: []From{only("peripherals", "tablets")}, Devices: true},
+		{ID: "controllers", Title: "Game controllers", Help: "Gamepads, joysticks and wheels plugged in", From: []From{only("peripherals", "controllers")}, Devices: true},
 		{ID: "monitors", Title: "Monitors", Help: "Resolution, size of text, brightness, night light, and how screens stand together", From: []From{only("screens", "screens"), only("power", "screen"), only("look", "night")}, Was: []string{"screens"}},
 		{ID: "network", Title: "Network", Help: "Wi-Fi, cable, addresses and proxy", From: []From{all("network"), all("proxy")}},
-		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}},
+		{ID: "bluetooth", Title: "Bluetooth", Help: "Headphones, keyboards and other devices", From: []From{all("bluetooth")}, Devices: true},
 		{ID: "sound", Title: "Sound", Help: "Speakers, microphone and volume", From: []From{all("sound")}},
 		{ID: "disks", Title: "Disks", Help: "Space, and USB drives", From: []From{all("disks")}},
 		{ID: "devices", Title: "USB and devices", Help: "What is plugged in, and settings kept for each device", From: []From{only("hardware", "usb"), all("devices")}},

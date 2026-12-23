@@ -38,7 +38,8 @@ func (p Pages) Areas(ctx context.Context) ([]settings.Area, error) {
 			if !slices.ContainsFunc(page.From, func(f settings.From) bool { _, ok := by[f.Area]; return ok }) {
 				continue
 			}
-			out = append(out, settings.Area{ID: page.ID, Title: page.Title, Help: page.Help, Group: g.ID, GroupTitle: g.Title})
+			out = append(out, settings.Area{ID: page.ID, Title: page.Title, Help: page.Help, Group: g.ID, GroupTitle: g.Title,
+				Absent: page.Devices && !p.anyDevice(ctx, page.ID)})
 		}
 	}
 	for _, a := range areas {
@@ -47,6 +48,15 @@ func (p Pages) Areas(ctx context.Context) ([]settings.Area, error) {
 		}
 	}
 	return out, nil
+}
+
+// anyDevice tells whether a page of devices has one: a section holding a record.
+func (p Pages) anyDevice(ctx context.Context, id string) bool {
+	a, err := p.Read(ctx, id)
+	if err != nil {
+		return true // what went wrong shows on the page
+	}
+	return slices.ContainsFunc(a.Sections, func(s settings.Section) bool { return len(s.Records) > 0 })
 }
 
 // page is the page an ID names; false for an area shown as it is. An area's own
