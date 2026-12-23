@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"sync"
 	"testing"
 
 	. "github.com/codemodify/alinux/system-config/settings"
@@ -1131,5 +1132,49 @@ func TestAccent(t *testing.T) {
 	}
 	if err := apply(t, p, Request{Section: "accent", Values: Values{"color": ""}}); err != nil || p.appearance()["accent"] != nil {
 		t.Fatal(err, p.appearance())
+	}
+}
+
+func TestBluetoothDevices(t *testing.T) {
+	h, _ := host(t, map[string]string{"sys/class/bluetooth/x": ""}, nil)
+	service := bus(t, h, bluez)
+	const adapter, mouse = dbus.ObjectPath("/b"), dbus.ObjectPath("/b/m")
+	var mu sync.Mutex
+	set := map[string]any{}
+	keep := func(name string, was any) dbus.Property {
+		return dbus.Property{Value: was, Writable: true, OnSet: func(v dbus.Variant) error {
+			mu.Lock()
+			defer mu.Unlock()
+			set[name] = v.Value()
+			return nil
+		}}
+	}
+	export(t, service, "/", dbus.Interface{Name: "org.freedesktop.DBus.ObjectManager", Methods: map[string]any{"GetManagedObjects": func() objects {
+		v := dbus.MakeVariant
+		return objects{adapter: {bluez + ".Adapter1": {"Powered": v(true), "Alias": v("desk"), "Discoverable": v(false), "Address": v("02:00:00:00:00:00")}},
+			mouse: {bluez + ".Device1": {"Address": v("02:00:00:00:00:02"), "Alias": v("Mouse"), "Icon": v("input-mouse"), "Paired": v(true),
+				"Connected": v(true), "Trusted": v(true)}, bluez + ".Battery1": {"Percentage": v(byte(80))}}}
+	}}})
+	export(t, service, adapter, dbus.Interface{Name: bluez + ".Adapter1", Properties: map[string]dbus.Property{"Alias": keep("adapter name", ""), "Discoverable": keep("visible", false)}})
+	export(t, service, mouse, dbus.Interface{Name: bluez + ".Device1", Properties: map[string]dbus.Property{"Alias": keep("name", ""), "Blocked": keep("blocked", false), "Trusted": keep("trusted", true)}})
+	p := bluetooth{h}
+	sections, err := p.Read(ctx)
+	if err != nil || len(sections) != 2 {
+		t.Fatal(sections, err)
+	}
+	m := sections[1].Records[0]
+	if v := m.Values; v["kind"] != "Mouse" || v["battery"] != "80%" || v["state"] != "Connected" || v["connects"] != "itself" || m.Title != "Mouse · 80%" {
+		t.Fatal(m)
+	}
+	if err = apply(t, p, Request{Section: "devices", Key: m.Key, Values: Values{"name": "Desk mouse", "connects": "never"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err = apply(t, p, Request{Section: "radio", Values: Values{"name": "studio", "visible": On}}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if set["name"] != "Desk mouse" || set["blocked"] != true || set["trusted"] != false || set["adapter name"] != "studio" || set["visible"] != true {
+		t.Fatal(set)
 	}
 }

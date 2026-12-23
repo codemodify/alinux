@@ -1,7 +1,9 @@
 package linux
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -43,47 +45,89 @@ func (p bluetooth) Read(ctx context.Context) ([]Section, error) {
 	if controller == "" {
 		return nil, nil
 	}
-	on := value[bool](all[controller][bluez+".Adapter1"], "Powered")
-	radio := Section{ID: "radio", Title: "Bluetooth", Fields: []Field{{ID: "on", Title: "Bluetooth", Kind: Switch}},
-		Records: single(Values{"on": SwitchValue(on)})}
+	a := all[controller][bluez+".Adapter1"]
+	on := value[bool](a, "Powered")
+	radio := Section{ID: "radio", Title: "Bluetooth", Instant: true, Fields: []Field{
+		{ID: "on", Title: "Bluetooth", Kind: Switch},
+		{ID: "name", Title: "This machine's name", Help: "As other devices see it", Kind: Text, Required: true},
+		{ID: "visible", Title: "Visible to other devices", Help: "So that a phone or another computer finds this one", Kind: Switch},
+		{ID: "address", Title: "Address", Kind: Text, ReadOnly: true},
+	}, Records: single(Values{"on": SwitchValue(on), "name": value[string](a, "Alias"),
+		"visible": SwitchValue(value[bool](a, "Discoverable")), "address": value[string](a, "Address")})}
 	if !on {
+		radio.Records[0].Lacks = []string{"visible"}
 		return []Section{radio}, nil
 	}
-	list := Section{ID: "devices", Title: "Devices", List: true, Fields: []Field{
-		{ID: "state", Title: "State", Kind: Text, ReadOnly: true}, {ID: "battery", Title: "Battery", Kind: Text, ReadOnly: true}},
-		Actions: []Action{{ID: "search", Title: "Search for devices", Help: "Make the device discoverable first. Takes 10 seconds"}}}
+	list := Section{ID: "devices", Title: "Devices", List: true, Pick: true, Instant: true,
+		None: "No devices paired. Put a device in pairing mode, then search.", Fields: []Field{
+			{ID: "kind", Title: "Kind", Kind: Text, ReadOnly: true},
+			{ID: "state", Title: "State", Kind: Text, ReadOnly: true},
+			{ID: "battery", Title: "Battery", Kind: Text, ReadOnly: true},
+			{ID: "name", Title: "Name", Kind: Text, Required: true},
+			{ID: "connects", Title: "Connects", Kind: Choice, Required: true, Options: Titled(
+				"itself", "By itself, when it is near",
+				"asked", "Only when asked to",
+				"never", "Never: blocked")},
+			{ID: "address", Title: "Address", Kind: Text, ReadOnly: true},
+		},
+		Actions: []Action{{ID: "search", Title: "Search for devices", Help: "Put the device in pairing mode first. Takes 10 seconds"}}}
 	for _, interfaces := range all {
 		d, ok := interfaces[bluez+".Device1"]
 		if !ok {
 			continue
 		}
-		r := Record{Key: value[string](d, "Address"), Title: value[string](d, "Alias"), Values: Values{"state": "new", "battery": ""}}
+		state := "Not paired"
+		connects := "asked"
+		switch {
+		case value[bool](d, "Blocked"):
+			state, connects = "Blocked", "never"
+		case value[bool](d, "Connected"):
+			state = "Connected"
+		case value[bool](d, "Paired"):
+			state = "Paired"
+		}
+		if connects != "never" && value[bool](d, "Trusted") {
+			connects = "itself"
+		}
+		r := Record{Key: value[string](d, "Address"), Title: cmp.Or(value[string](d, "Alias"), value[string](d, "Address")), Values: Values{
+			"kind": bluetoothKind(value[string](d, "Icon")), "state": state, "battery": "", "name": value[string](d, "Alias"),
+			"connects": connects, "address": value[string](d, "Address")}}
 		if b, ok := interfaces[bluez+".Battery1"]; ok {
 			r.Values["battery"] = strconv.Itoa(int(value[byte](b, "Percentage"))) + "%"
+			r.Title += " · " + r.Values["battery"]
+		} else {
+			r.Lacks = append(r.Lacks, "battery")
 		}
-		switch {
-		case value[bool](d, "Connected"):
-			r.Values["state"] = "connected"
+		switch state {
+		case "Blocked":
+		case "Connected":
 			r.Actions = []Action{{ID: "disconnect", Title: "Disconnect"}}
-		case value[bool](d, "Paired"):
-			r.Values["state"] = "paired"
+		case "Paired":
 			r.Actions = []Action{{ID: "connect", Title: "Connect"}}
 		default:
 			r.Actions = []Action{{ID: "pair", Title: "Pair and connect", Long: true}}
+			r.Lacks = append(r.Lacks, "connects", "name")
 		}
 		if value[bool](d, "Paired") {
-			r.Actions = append(r.Actions, Action{ID: "forget", Title: "Forget", Confirm: "Forget " + r.Title + "? It must be paired again to be used."})
+			r.Actions = append(r.Actions, Action{ID: "forget", Title: "Forget", Confirm: "Forget " + r.Values["name"] + "? It must be paired again to be used."})
 		}
 		list.Records = append(list.Records, r)
 	}
+	order := map[string]string{"Connected": "0", "Paired": "1", "Blocked": "2", "Not paired": "3"}
 	sort.Slice(list.Records, func(i, j int) bool {
 		a, b := list.Records[i], list.Records[j]
-		if n, m := a.Values["state"] == "new", b.Values["state"] == "new"; n != m {
-			return m
-		}
-		return a.Title+a.Key < b.Title+b.Key
+		return order[a.Values["state"]]+a.Title+a.Key < order[b.Values["state"]]+b.Title+b.Key
 	})
 	return []Section{radio, list}, nil
+}
+
+// bluetoothKind says what a device is, from the icon BlueZ names for it.
+func bluetoothKind(icon string) string {
+	kinds := map[string]string{"audio-card": "Speakers", "audio-headphones": "Headphones", "audio-headset": "Headset",
+		"input-keyboard": "Keyboard", "input-mouse": "Mouse", "input-tablet": "Drawing tablet", "input-gaming": "Game controller",
+		"phone": "Phone", "computer": "Computer", "modem": "Modem", "network-wireless": "Network", "camera-photo": "Camera",
+		"camera-video": "Camera", "printer": "Printer", "scanner": "Scanner", "multimedia-player": "Media player", "video-display": "Display"}
+	return cmp.Or(kinds[icon], "Device")
 }
 
 func (p bluetooth) Apply(ctx context.Context, c Change) (*Request, error) {
@@ -93,7 +137,14 @@ func (p bluetooth) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	controller := adapter(all)
 	if c.Section == "radio" && c.Action == "" {
-		return nil, p.h.setProperty(ctx, bluez, controller, bluez+".Adapter1.Powered", c.Values["on"] == On)
+		set := func(field, property string, v any) error {
+			if !c.Changed(field) {
+				return nil
+			}
+			return p.h.setProperty(ctx, bluez, controller, bluez+".Adapter1."+property, v)
+		}
+		return nil, errors.Join(set("on", "Powered", c.Values["on"] == On), set("name", "Alias", c.Values["name"]),
+			set("visible", "Discoverable", c.Values["visible"] == On))
 	}
 	if c.Action == "search" {
 		if err = p.h.call(ctx, bluez, controller, bluez+".Adapter1.StartDiscovery", nil); err != nil {
@@ -108,10 +159,25 @@ func (p bluetooth) Apply(ctx context.Context, c Change) (*Request, error) {
 			device = path
 		}
 	}
+	if device == "" {
+		return nil, Errorf("", "%s is not here now", c.Key)
+	}
 	reverse := func(action string) *Request {
 		return &Request{Area: "bluetooth", Section: "devices", Key: c.Key, Action: action}
 	}
 	switch c.Action {
+	case "":
+		set := func(property string, v any) error {
+			return p.h.setProperty(ctx, bluez, device, bluez+".Device1."+property, v)
+		}
+		var errs []error
+		if c.Changed("name") {
+			errs = append(errs, set("Alias", c.Values["name"]))
+		}
+		if c.Changed("connects") {
+			errs = append(errs, set("Blocked", c.Values["connects"] == "never"), set("Trusted", c.Values["connects"] == "itself"))
+		}
+		return nil, errors.Join(errs...)
 	case "connect":
 		return reverse("disconnect"), p.h.call(ctx, bluez, device, bluez+".Device1.Connect", nil)
 	case "disconnect":
