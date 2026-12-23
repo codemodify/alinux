@@ -134,8 +134,8 @@ func newPassphrase() string {
 }
 
 type initFlags struct {
-	To      string   `flagName:"to" flagRequired:"true" flagDescription:"The folder of a drive or a network folder"`
-	Folders []string `flagName:"folder" flagDescription:"A folder to copy, once for each; the home when none is named"`
+	To      string `flagName:"to" flagRequired:"true" flagDescription:"The folder of a drive or a network folder"`
+	Folders string `flagName:"folders" flagDescription:"The folders to copy, separated by commas; the home when none is named"`
 }
 
 type connectFlags struct {
@@ -171,7 +171,7 @@ func commands() (*cliflags.Command, error) {
 					return err
 				}
 				var folders []string
-				for _, f := range f.Folders {
+				for _, f := range strings.Split(f.Folders, ",") {
 					if f = strings.TrimSpace(f); f != "" {
 						abs, err := filepath.Abs(f)
 						if err != nil {
