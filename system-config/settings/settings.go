@@ -229,6 +229,9 @@ type Request struct {
 	Values  Values `json:"values,omitempty"`
 	// Replace overwrites what someone changed by hand outside this tool.
 	Replace bool `json:"replace,omitempty"`
+	// Try makes a change of values for now: it is reversed when the service that made it
+	// stops, as at the end of the session or a restart, unless it is kept first.
+	Try bool `json:"try,omitempty"`
 }
 
 // Change is a checked request handed to a part.

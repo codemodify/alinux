@@ -37,7 +37,13 @@ type Pending struct {
 	ID    int       `json:"id"`
 	Title string    `json:"title"`
 	Until time.Time `json:"until"`
+	// Trial is a change tried for now: it waits for the end of the session, not for a
+	// countdown, and Until is only how long a session may last.
+	Trial bool `json:"trial,omitempty"`
 }
+
+// trialLimit is the longest a change is tried for, if the session goes on.
+const trialLimit = 24 * time.Hour
 
 type state struct {
 	Next    int      `json:"next"`
@@ -83,6 +89,9 @@ func New(dir string, parts ...settings.Part) (*Engine, error) {
 		return nil, fmt.Errorf("reading the record of changes: %w", err)
 	}
 	if e.state.Pending != nil {
+		if e.state.Pending.Trial { // tried in a session that has ended
+			e.state.Pending.Until = e.now().UTC()
+		}
 		e.mu.Lock() // its time may have passed, and then it starts at once
 		defer e.mu.Unlock()
 		e.schedule()
@@ -210,10 +219,11 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 		}
 	}
 
-	guarded := record && section.KeepWithin > 0
+	trial := record && request.Try && request.Action == ""
+	guarded := record && section.KeepWithin > 0 || trial
 	if guarded && request.Action == "" {
 		// Written first, so that a crash in the middle is reversed as well.
-		if err = e.guard(&entry, section.KeepWithin); err != nil {
+		if err = e.guard(&entry, section.KeepWithin, trial); err != nil {
 			return nil, nil, err
 		}
 	} else if guarded {
@@ -231,7 +241,7 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 	if request.Action != "" {
 		entry.Undo = undo
 		if guarded && undo != nil {
-			if err = e.guard(&entry, section.KeepWithin); err != nil {
+			if err = e.guard(&entry, section.KeepWithin, false); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -289,15 +299,20 @@ func (e *Engine) freeLocked() error {
 	return nil
 }
 
-// guard records an entry that is undone unless it is kept in time.
-func (e *Engine) guard(entry *Entry, seconds int) error {
+// guard records an entry that is undone unless it is kept in time: seconds, or for a
+// trial the end of the session.
+func (e *Engine) guard(entry *Entry, seconds int, trial bool) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if err := e.freeLocked(); err != nil {
 		return err
 	}
 	e.add(entry)
-	e.state.Pending = &Pending{ID: entry.ID, Title: entry.Title, Until: e.now().UTC().Add(time.Duration(seconds) * time.Second)}
+	wait := time.Duration(seconds) * time.Second
+	if trial {
+		wait = trialLimit
+	}
+	e.state.Pending = &Pending{ID: entry.ID, Title: entry.Title, Until: e.now().UTC().Add(wait), Trial: trial}
 	e.schedule()
 	return e.save()
 }

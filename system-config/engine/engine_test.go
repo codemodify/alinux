@@ -222,3 +222,38 @@ func code(err error) string {
 	}
 	return ""
 }
+
+// A change tried for now waits for the end of the session: kept, it stays; at the next
+// start of the service, it is reversed.
+func TestTriedChange(t *testing.T) {
+	f, dir := newFake(), t.TempDir()
+	e := open(t, dir, f)
+	tried := Request{Area: "net", Section: "users", Key: "ann", Values: Values{"admin": Off}, Try: true}
+	p, err := e.Apply(ctx, "ann", tried, nil)
+	if err != nil || p == nil || !p.Trial || time.Until(p.Until) < time.Hour || f.users["ann"]["admin"] != Off {
+		t.Fatal(p, err, f.users)
+	}
+	if err := e.Keep(); err != nil || f.users["ann"]["admin"] != Off {
+		t.Fatal("kept:", err, f.users)
+	}
+
+	if _, err = e.Apply(ctx, "ann", Request{Area: "net", Section: "users", Key: "ann", Values: Values{"admin": On}, Try: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e.mu.Lock()
+	e.timer.Stop() // the session ends
+	e.mu.Unlock()
+	e = open(t, dir, f)
+	for deadline := time.Now().Add(5 * time.Second); e.Pending() != nil; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a change tried in a session that ended is not reversed")
+		}
+	}
+	if f.get("method") != "automatic" || f.users["ann"]["admin"] != Off {
+		t.Fatal(f.users)
+	}
+	// An action is not tried: it is done.
+	if p, err := e.Apply(ctx, "ann", Request{Area: "net", Section: "users", Action: "add", Values: Values{"name": "bo"}, Try: true}, nil); err != nil || p != nil {
+		t.Fatal(p, err)
+	}
+}

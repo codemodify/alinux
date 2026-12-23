@@ -336,7 +336,7 @@ func (c *cli) change(what, action string, words []string) error {
 	if err != nil {
 		return err
 	}
-	r := settings.Request{Area: a.ID, Section: s.ID, Key: key, Action: action, Values: given, Replace: c.flags.Replace}
+	r := settings.Request{Area: a.ID, Section: s.ID, Key: key, Action: action, Values: given, Replace: c.flags.Replace, Try: c.flags.Try && action == ""}
 	fields := s.Fields
 	if action != "" {
 		act, ok := s.Action(key, action)
@@ -405,6 +405,10 @@ func (c *cli) apply(r settings.Request) error {
 
 // settle has a risky change kept, or reversed.
 func (c *cli) settle(pending *engine.Pending) error {
+	if pending.Trial {
+		c.printf("Changed for now. Run 'system-config keep' to keep it, or 'system-config undo' to reverse it; otherwise it is reversed when the session ends.\n")
+		return nil
+	}
 	if c.flags.Yes {
 		return c.service.Keep(c.ctx)
 	}

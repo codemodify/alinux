@@ -18,6 +18,7 @@ type globalFlags struct {
 	JSON    bool `flagName:"json" flagDescription:"Write JSON, for other programs"`
 	Yes     bool `flagName:"yes" flagShortName:"y" flagDescription:"Do not ask for confirmation, and keep a change that could cut off access"`
 	Replace bool `flagName:"replace" flagDescription:"Replace what someone changed outside this tool"`
+	Try     bool `flagName:"try" flagDescription:"Change it for now: it is reversed when the session ends, unless kept with 'system-config keep'"`
 }
 
 type showFlags struct {
