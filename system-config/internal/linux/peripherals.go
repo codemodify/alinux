@@ -57,6 +57,8 @@ var scrollSpeeds = Titled("0.1", "×0.1, slowest", "0.3", "×0.3", "0.5", "×0.5
 
 var mainScreen = []Option{{Value: "", Title: "The main screen"}}
 
+var inUse = []Option{{Value: "", Title: "The language in use, which Super+Space changes"}}
+
 var (
 	knobEnabled = knob{Field{ID: "enabled", Title: "Enabled", Help: "Off, it does nothing", Kind: Switch}, "Enabled", asSwitch}
 	knobLeft    = knob{Field{ID: "left", Title: "Left-handed", Help: "Swaps the left and right buttons", Kind: Switch}, "LeftHanded", asSwitch}
@@ -65,6 +67,7 @@ var (
 	knobAccel   = knob{Field{ID: "accel", Title: "Pointer acceleration", Help: "A fast move goes further than a slow one of the same length", Kind: Switch}, "Flat", asNotSwitch}
 	knobScroll  = knob{Field{ID: "scroll", Title: "Scrolling speed", Kind: Choice, Required: true, Options: scrollSpeeds}, "ScrollSpeed", asIs}
 	knobScreen  = knob{Field{ID: "screen", Title: "Works on", Help: "The screen it points at, where there are more", Kind: Choice, Options: mainScreen}, "Screen", asIs}
+	knobLayout  = knob{Field{ID: "layout", Title: "Types in", Help: "The language it always types in; languages are added under Language and keyboard", Kind: Choice, Options: inUse}, "Layout", asIs}
 	knobNatural = knob{Field{ID: "natural", Title: "Invert scroll direction", Help: "The page follows the fingers, as on a phone", Kind: Switch}, "Natural", asSwitch}
 )
 
@@ -77,6 +80,7 @@ type feel struct {
 }
 
 var feels = []feel{
+	{Section{ID: "keyboards", Title: "Keyboards", None: "No keyboard found."}, []string{"keyboard"}, []knob{knobLayout}},
 	{Section{ID: "mice", Title: "Mice", None: "No mouse found. Connect one."}, []string{"mouse"}, []knob{
 		knobEnabled, knobLeft, knobMiddle, knobSpeed, knobAccel, knobScroll, knobNatural,
 		{Field{ID: "drag", Title: "Scroll while holding the middle button", Help: "Moving the mouse scrolls", Kind: Switch}, "ScrollMethod", asButtonDrag},
@@ -202,6 +206,35 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 			}
 		}
 	}
+	// The languages a keyboard may type in: those the desktop types in now.
+	layoutOptions := inUse
+	if desk, ok := p.desk().(interface {
+		input(context.Context) (input, error)
+	}); ok {
+		if i, err := desk.input(ctx); err == nil {
+			layoutOptions = slices.Clone(inUse)
+			for _, id := range i.typing {
+				title := id
+				if at := slices.IndexFunc(i.known, func(t typed) bool { return t.ID == id }); at >= 0 {
+					title = i.known[at].Name
+				}
+				layoutOptions = append(layoutOptions, Option{Value: id, Title: title})
+			}
+		}
+	}
+	// own gives a record its choices, and the one it has where that is not among them.
+	own := func(r *Record, field string, options []Option, gone string) {
+		if !r.Has(field) {
+			return
+		}
+		if r.Options == nil {
+			r.Options = map[string][]Option{}
+		}
+		r.Options[field] = options
+		if _, known := FindOption(options, r.Values[field]); !known {
+			r.Options[field] = append(slices.Clone(options), Option{Value: r.Values[field], Title: r.Values[field] + gone})
+		}
+	}
 	of := func(kinds ...string) []inputDevice {
 		var out []inputDevice
 		seen := map[string]bool{}
@@ -225,7 +258,6 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 		}
 		return s
 	}
-	out = append(out, plain("keyboards", "Keyboards plugged in", "No keyboard found.", "keyboard"))
 	for _, f := range feels {
 		s := f.section
 		s.List, s.Pick, s.Export = true, true, false
@@ -235,12 +267,8 @@ func (p peripherals) Read(ctx context.Context) ([]Section, error) {
 		}
 		for _, d := range of(f.kinds...) {
 			r := knobs(f.knobs).record(d)
-			if r.Has("screen") {
-				r.Options = map[string][]Option{"screen": screenOptions}
-				if _, known := FindOption(screenOptions, r.Values["screen"]); !known {
-					r.Options["screen"] = append(slices.Clone(screenOptions), Option{Value: r.Values["screen"], Title: r.Values["screen"] + ", not plugged in"})
-				}
-			}
+			own(&r, "screen", screenOptions, ", not plugged in")
+			own(&r, "layout", layoutOptions, ", no longer typed in")
 			if d.Kind == "tablet" {
 				r.Actions = []Action{testAction}
 			}

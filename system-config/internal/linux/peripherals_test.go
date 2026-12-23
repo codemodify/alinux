@@ -21,6 +21,9 @@ type fakeDevices struct {
 
 func (f *fakeDevices) inputDevices(context.Context) ([]inputDevice, error) { return f.all, nil }
 func (f *fakeDevices) devicesChanged(context.Context) error                { f.changed++; return nil }
+func (f *fakeDevices) input(context.Context) (input, error) {
+	return input{typing: []string{"us", "ru"}, known: []typed{{"us", "English (US)"}, {"ru", "Russian"}}}, nil
+}
 func (f *fakeDevices) screens(context.Context) ([]screen, error) {
 	return []screen{{Name: "eDP-1"}, {Name: "HDMI-A-1", Model: "Big"}}, nil
 }
@@ -45,6 +48,7 @@ func TestPeripherals(t *testing.T) {
 		{Event: "event5", Name: "SYNA Touchpad", Kind: "touchpad", Bus: "i2c", Now: now, Usual: usual},
 		{Event: "event7", Name: "ELAN Touchscreen", Kind: "touchscreen", Bus: "i2c", Now: map[string]string{"Enabled": "yes", "Screen": ""}, Usual: map[string]string{"Enabled": "yes", "Screen": ""}},
 		{Event: "event9", Name: "USB Mouse", Kind: "mouse", Bus: "usb", Now: map[string]string{"Enabled": "yes", "Speed": "0"}, Usual: map[string]string{"Enabled": "yes", "Speed": "0"}},
+		{Event: "event11", Name: "Desk keyboard", Kind: "keyboard", Bus: "usb", Now: map[string]string{"Layout": "ru"}, Usual: map[string]string{"Layout": ""}},
 	}}
 	p := peripherals{h: h, desk: func() devicesDesktop { return f }, dir: t.TempDir()}
 	sections, err := p.Read(ctx)
@@ -55,8 +59,14 @@ func TestPeripherals(t *testing.T) {
 	for _, s := range sections {
 		ids[s.ID] = s
 	}
-	if k := ids["keyboards"]; len(k.Records) != 1 || k.Records[0].Values["connection"] != "Built in" {
+	k := ids["keyboards"]
+	if len(k.Records) != 2 || k.Records[0].Values["connection"] != "Built in" || k.Records[0].Has("layout") || !k.Pick {
 		t.Fatal("keyboards", k.Records)
+	}
+	// A keyboard types in a language of its own, one of those the desktop types in.
+	desk := k.Records[1]
+	if desk.Values["layout"] != "ru" || desk.Defaults["layout"] != "" || len(desk.Options["layout"]) != 3 || desk.Options["layout"][2].Title != "Russian" {
+		t.Fatal("keyboard", desk)
 	}
 	m := ids["mice"]
 	if !m.Pick || len(m.Records) != 1 || m.Records[0].Has("rotation") || !m.Records[0].Has("speed") || m.Records[0].Values["connection"] != "USB" {
@@ -85,6 +95,12 @@ func TestPeripherals(t *testing.T) {
 		t.Fatal(err)
 	}
 	if files, _ = devices.ReadFiles(p.dir); !slices.ContainsFunc(files, func(f devices.File) bool { return f.Device["Screen"] == "HDMI-A-1" }) {
+		t.Fatal(files)
+	}
+	if err := apply(t, p, Request{Section: "keyboards", Key: desk.Key, Values: Values{"layout": "us"}}); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ = devices.ReadFiles(p.dir); !slices.ContainsFunc(files, func(f devices.File) bool { return f.Device["Layout"] == "us" }) {
 		t.Fatal(files)
 	}
 	if err := apply(t, p, Request{Section: "mice", Key: m.Records[0].Key, Values: Values{"rotation": "90"}}); err == nil {

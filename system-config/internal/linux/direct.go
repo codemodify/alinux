@@ -35,6 +35,7 @@ type directAnswer struct {
 	Input     input
 	Touchpad  bool
 	Languages []typed
+	Typing    []string
 	Devices   []inputDevice
 }
 
@@ -106,7 +107,7 @@ func (d direct) screens(ctx context.Context) ([]screen, error) {
 
 func (d direct) input(ctx context.Context) (input, error) {
 	a, err := d.talk(ctx, map[string]bool{"ask": true})
-	a.Input.touchpad, a.Input.known = a.Touchpad, a.Languages
+	a.Input.touchpad, a.Input.known, a.Input.typing = a.Touchpad, a.Languages, a.Typing
 	return a.Input, err
 }
 

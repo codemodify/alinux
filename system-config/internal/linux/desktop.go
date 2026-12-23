@@ -86,7 +86,8 @@ type input struct {
 	Languages []string `json:"languages,omitempty"`
 
 	touchpad bool
-	known    []typed // the languages there are; none where the desktop has no choice
+	known    []typed  // the languages there are; none where the desktop has no choice
+	typing   []string // the IDs of those the keyboard types in now, in their order
 }
 
 // typed is a language to type in, as the desktop calls it and as people do.
