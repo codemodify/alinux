@@ -435,7 +435,7 @@ func TestEffects(t *testing.T) {
 	d, s := desk(t)
 	p := look{h: s.h, d: d}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 3 || sections[0].ID != "effects" || sections[1].ID != "wallpaper" || sections[2].ID != "night" {
+	if err != nil || len(sections) != 4 || sections[0].ID != "effects" || sections[1].ID != "colours" || sections[2].ID != "wallpaper" || sections[3].ID != "night" {
 		t.Fatal(sections, err)
 	}
 	if v := sections[0].Records[0].Values; v["fade"] != On || v["turn"] != "slide" || v["wobbly"] != Off {

@@ -78,7 +78,7 @@ var Layout = []Group{
 		{ID: "shortcuts", Title: "Keyboard shortcuts", Help: "Every shortcut of the desktop in one place, and your own", From: []From{all("shortcuts")}, Related: []string{"keyboard", "accessibility"}},
 		{ID: "notifications", Title: "Notifications", Help: "Do not disturb, and which apps may show theirs", From: []From{all("notifications")}, Related: []string{"sound"}},
 		{ID: "lock", Title: "Lock screen", Help: "When the screen locks and goes dark", From: []From{only("screens", "lock")}, Related: []string{"power", "users"}},
-		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, less motion, sticky, slow and bounce keys, and mono sound", From: []From{all("accessibility"), only("input", "typing"), only("sound", "hearing")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},
+		{ID: "accessibility", Title: "Accessibility", Help: "High contrast, less motion, colour filters, sticky, slow and bounce keys, and mono sound", From: []From{all("accessibility"), only("look", "colours"), only("input", "typing"), only("sound", "hearing")}, Was: []string{"seeing"}, Related: []string{"theme", "fonts", "cursor", "animations", "keyboard"}},
 		{ID: "language", Title: "Languages", Help: "The desktop's language, and the languages to type in. The system itself stays in English", From: []From{all("speech"), only("input", "languages"), all("language")}, Related: []string{"keyboard", "time"}},
 	}},
 	{ID: "apps", Title: "Apps", Pages: []Page{

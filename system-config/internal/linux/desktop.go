@@ -114,6 +114,8 @@ type wanted struct {
 	Frames *frames `json:"frames,omitempty"`
 	// Keys are the shortcuts changed, and the person's own; nil is all as they came.
 	Keys *keys `json:"keys,omitempty"`
+	// Colours is a colour filter; nil is none.
+	Colours *screenFilter `json:"colours,omitempty"`
 }
 
 // frames are the look of windows' frames: their border, title bar and buttons. Look is
@@ -197,7 +199,7 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 	if err != nil {
 		return err
 	}
-	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames, Keys: old.Keys}
+	w := wanted{Screens: maps.Clone(old.Screens), Input: old.Input, Idle: old.Idle, Effects: old.Effects, Wallpaper: old.Wallpaper, Night: old.Night, Remote: old.Remote, Frames: old.Frames, Keys: old.Keys, Colours: old.Colours}
 	maps.Copy(w.Screens, now.Screens)
 	if now.Input != nil {
 		w.Input = now.Input
@@ -224,6 +226,12 @@ func (h *Host) want(ctx context.Context, d desktop, replace bool, now wanted) er
 		w.Frames = now.Frames
 		if *w.Frames == (frames{}) {
 			w.Frames = nil
+		}
+	}
+	if now.Colours != nil {
+		w.Colours = now.Colours
+		if *w.Colours == (screenFilter{}) {
+			w.Colours = nil
 		}
 	}
 	if now.Keys != nil {

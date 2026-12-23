@@ -58,7 +58,27 @@ func TestFrames(t *testing.T) {
 		t.Errorf("the desktop's own frames are saved as %+v", d.saved.Frames)
 	}
 	// A desktop with no looks has no such section.
-	if sections, _ := (look{h: s.h, d: d}).Read(ctx); len(sections) != 3 {
+	if sections, _ := (look{h: s.h, d: d}).Read(ctx); len(sections) != 4 {
 		t.Error("frames without looks:", sections)
+	}
+}
+
+func TestColourFilter(t *testing.T) {
+	d, s := desk(t)
+	p := look{h: s.h, d: d}
+	if err := apply(t, p, Request{Section: "colours", Values: Values{"filter": "deuteranopia"}}); err != nil {
+		t.Fatal(err)
+	}
+	if d.saved.Colours == nil || d.saved.Colours.Filter != "deuteranopia" {
+		t.Fatalf("shown %+v", d.saved.Colours)
+	}
+	if apply(t, p, Request{Section: "colours", Values: Values{"filter": "sepia"}}) == nil {
+		t.Error("a filter there is not was taken")
+	}
+	if err := apply(t, p, Request{Section: "colours", Values: Values{"filter": noFilter}}); err != nil {
+		t.Fatal(err)
+	}
+	if d.saved.Colours != nil {
+		t.Errorf("no filter, yet saved as %+v", d.saved.Colours)
 	}
 }

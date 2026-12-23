@@ -127,6 +127,9 @@ func (p look) Read(ctx context.Context) ([]Section, error) {
 		all = append(all, p.fonts(ctx))
 	}
 	if p.d != nil && p.d.draws() {
+		all = append(all, p.filterSection())
+	}
+	if p.d != nil && p.d.draws() {
 		s, err := p.wallpaper()
 		if err != nil {
 			return nil, err
@@ -414,6 +417,19 @@ func (p look) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	if c.Section == "frames" {
 		return nil, p.applyFrames(ctx, c)
+	}
+	if c.Section == "colours" {
+		if p.d == nil || !p.d.draws() {
+			return nil, wrongRequest(c)
+		}
+		filter := c.Values["filter"]
+		if _, ok := FindOption(colourFilters, filter); !ok {
+			return nil, Errorf("filter", "there is no colour filter %q", filter)
+		}
+		if filter == noFilter {
+			filter = ""
+		}
+		return nil, p.h.want(ctx, p.d, c.Replace, wanted{Colours: &screenFilter{Filter: filter}})
 	}
 	if c.Section == "effects" {
 		turn := c.Values["turn"]
