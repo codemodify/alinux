@@ -22,6 +22,7 @@ type panelPrefs struct {
 	Floating bool     `json:"floating,omitempty"`
 	Hide     bool     `json:"hide,omitempty"`
 	Off      []string `json:"off,omitempty"`
+	Pinned   []string `json:"pinned,omitempty"` // kept as the shell left them
 }
 
 // The panel's parts that can be turned off, as clinux-shell names them.
