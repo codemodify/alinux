@@ -65,3 +65,15 @@ func TestHardware(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The words a board's maker leaves unfilled are not shown: the mini PC said "EQi (Default string)".
+func TestHardwareFiller(t *testing.T) {
+	h, _ := host(t, map[string]string{
+		"sys/class/dmi/id/sys_vendor": "To Be Filled By O.E.M.\n", "sys/class/dmi/id/product_name": "EQi\n",
+		"sys/class/dmi/id/product_version": "Default string\n", "proc/meminfo": "MemTotal: 16777216 kB\n",
+	}, nil)
+	s := hardware{h}.computer()
+	if v := s.Records[0].Values; v["model"] != "EQi" || v["maker"] != "" {
+		t.Error(v)
+	}
+}

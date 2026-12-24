@@ -95,9 +95,9 @@ func (p hardware) computer() Section {
 		}
 	}
 	const dmi = "sys/class/dmi/id/"
-	add("maker", "Made by", p.h.line(dmi+"sys_vendor"))
+	add("maker", "Made by", filled(p.h.line(dmi+"sys_vendor")))
 	// Some makers keep the name people know in the version.
-	model, version := p.h.line(dmi+"product_name"), p.h.line(dmi+"product_version")
+	model, version := filled(p.h.line(dmi+"product_name")), filled(p.h.line(dmi+"product_version"))
 	if version != "" && !strings.Contains(model, version) && len(version) > 3 {
 		model += " (" + version + ")"
 	}
@@ -128,6 +128,17 @@ func (p hardware) computer() Section {
 	add("cores", "Cores", threads)
 	add("memory", "Memory", p.h.memory())
 	s.Records = single(v)
+	return s
+}
+
+// filled is what the firmware says of the machine, or nothing for the words a board's
+// maker leaves when no one filled them in ("Default string", "To be filled by O.E.M.").
+func filled(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "default string", "to be filled by o.e.m.", "system product name", "system manufacturer",
+		"system version", "not applicable", "not specified", "none", "n/a", "0123456789", "x.x", "1.0":
+		return ""
+	}
 	return s
 }
 
