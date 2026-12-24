@@ -383,3 +383,14 @@ func TestShortForms(t *testing.T) {
 		t.Error("intel-me is not read here")
 	}
 }
+
+func TestKnown(t *testing.T) {
+	parts := []Part{{Class: "a"}, {Class: "b"}}
+	releases := []Release{{Name: "Dock", Classes: []string{"x", "b"}}, {Name: "Dock 2", Classes: []string{"b"}}}
+	if k := Known(parts, releases); len(k) != 1 || k["b"] != "Dock" {
+		t.Error(k)
+	}
+	if k := Known(parts, nil); len(k) != 0 {
+		t.Error(k)
+	}
+}

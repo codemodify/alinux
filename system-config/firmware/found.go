@@ -14,7 +14,8 @@ const FoundFile = "var/lib/system-firmware/updates.json"
 // Found is what that file holds.
 type Found struct {
 	At      time.Time          `json:"at"`
-	Updates map[string]Release `json:"updates"` // by part class
+	Updates map[string]Release `json:"updates"`         // by part class
+	Known   map[string]string  `json:"known,omitempty"` // the parts the service knows, by class: their names
 }
 
 // SaveFound writes what was found below root.

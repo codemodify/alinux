@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 )
 
 // ErrNotYet is what updates say until the checks they need exist: a CMS signature check
@@ -53,6 +54,22 @@ func (u Updater) Check(ctx context.Context) ([]Part, map[string]Release, error) 
 		return parts, nil, err
 	}
 	return parts, Newer(parts, releases, ReadMachine(u.Root)), nil
+}
+
+// Look is Check, kept for Settings: what is new, and which parts the service knows at all.
+func (u Updater) Look(ctx context.Context, now time.Time) ([]Part, Found, error) {
+	parts, err := Parts(u.Root)
+	if err != nil {
+		return nil, Found{}, err
+	}
+	if err := u.ready(); err != nil {
+		return parts, Found{}, err
+	}
+	releases, err := u.Releases(ctx)
+	if err != nil {
+		return parts, Found{}, err
+	}
+	return parts, Found{At: now, Updates: Newer(parts, releases, ReadMachine(u.Root)), Known: Known(parts, releases)}, nil
 }
 
 // Releases fetches the makers' metadata, checks its signature and reads it.

@@ -142,6 +142,21 @@ func Newer(parts []Part, releases []Release, m Machine) map[string]Release {
 	return out
 }
 
+// Known names, by class, the parts the metadata has any release for. A part it does not
+// name gets no updates through the service: its maker publishes none there.
+func Known(parts []Part, releases []Release) map[string]string {
+	out := map[string]string{}
+	for _, p := range parts {
+		for _, r := range releases {
+			if contains(r.Classes, p.Class) {
+				out[p.Class] = r.Name
+				break
+			}
+		}
+	}
+	return out
+}
+
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

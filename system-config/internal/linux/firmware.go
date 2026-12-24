@@ -42,8 +42,10 @@ func (p firmwarePage) Read(context.Context) ([]Section, error) {
 		}
 		title, version, update := strings.ToUpper(part.Class), firmware.FormatVersion(part.Version, firmware.Plain), "Not looked for yet"
 		var actions []Action
-		if !found.At.IsZero() {
-			update = "Up to date"
+		if name, ok := found.Known[part.Class]; ok {
+			title, update = name, "Up to date"
+		} else if !found.At.IsZero() {
+			update = "None: its maker publishes no updates on the service"
 		}
 		if r, ok := found.Updates[part.Class]; ok {
 			title, version = r.Name, firmware.FormatVersion(part.Version, r.Format)

@@ -34,6 +34,23 @@ func TestFirmware(t *testing.T) {
 	if !slices.Contains(*calls, "system-firmware check") {
 		t.Error(*calls)
 	}
+	// Looked, and the service knows nothing of the part: its maker publishes no updates there.
+	looked := firmware.Found{}.At.AddDate(2026, 0, 0)
+	if err := firmware.SaveFound(h.path("/"), firmware.Found{At: looked}); err != nil {
+		t.Fatal(err)
+	}
+	sections, _ = p.Read(ctx)
+	if u := sections[0].Records[0].Values["update"]; u != "None: its maker publishes no updates on the service" {
+		t.Error(u)
+	}
+	// Known, with nothing newer: up to date, under the name the service gives it.
+	if err := firmware.SaveFound(h.path("/"), firmware.Found{At: looked, Known: map[string]string{fwClass: "Board"}}); err != nil {
+		t.Fatal(err)
+	}
+	sections, _ = p.Read(ctx)
+	if r := sections[0].Records[0]; r.Title != "Board" || r.Values["update"] != "Up to date" {
+		t.Error(r)
+	}
 	// What system-firmware check found: an update, offered and installed through it.
 	if err := firmware.SaveFound(h.path("/"), firmware.Found{At: firmware.Found{}.At.AddDate(2026, 0, 0),
 		Updates: map[string]firmware.Release{fwClass: {Name: "Board", Text: "0.0.72", Format: firmware.Triplet, Summary: "Safer"}}}); err != nil {

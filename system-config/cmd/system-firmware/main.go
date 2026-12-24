@@ -47,19 +47,23 @@ func main() {
 		}
 	case "check":
 		fmt.Println("Asking the Linux Vendor Firmware Service what is new…")
-		parts, newer, err := u.Check(ctx)
+		parts, found, err := u.Look(ctx, time.Now().UTC())
 		if err != nil {
 			fail(err)
 		}
-		if err := firmware.SaveFound(u.Root, firmware.Found{At: time.Now().UTC(), Updates: newer}); err != nil {
+		if err := firmware.SaveFound(u.Root, found); err != nil {
 			fail(err)
 		}
-		if len(parts) == 0 {
+		newer := found.Updates
+		switch {
+		case len(parts) == 0:
 			fmt.Println("This machine's firmware tells of no part it can update.")
 			return
-		}
-		if len(newer) == 0 {
-			fmt.Println("Every part is up to date.")
+		case len(found.Known) == 0:
+			fmt.Println("The makers of this machine's parts publish no updates on the service.")
+			return
+		case len(newer) == 0:
+			fmt.Printf("Up to date: the %d parts the service knows of %d.\n", len(found.Known), len(parts))
 			return
 		}
 		for class, r := range newer {
