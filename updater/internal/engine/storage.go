@@ -324,7 +324,10 @@ func writeCoreConfiguration(root string, i Installation, id, slot string) error 
 	if err := os.MkdirAll(filepath.Join(root, "etc/systemd/system/multi-user.target.wants"), 0755); err != nil {
 		return err
 	}
-	for _, unit := range []string{"system-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "qemu-guest-agent.service", "systemd-timesyncd.service", "system-configd.service"} {
+	// The QEMU guest agent is not among them: its udev rule starts it in a VM. Enabled, it
+	// made a real machine wait 90 seconds at each start for a device it never has.
+	_ = os.Remove(filepath.Join(root, "etc/systemd/system/multi-user.target.wants/qemu-guest-agent.service"))
+	for _, unit := range []string{"system-update-health.service", "systemd-networkd.service", "systemd-resolved.service", "iwd.service", "systemd-timesyncd.service", "system-configd.service"} {
 		link := filepath.Join(root, "etc/systemd/system/multi-user.target.wants", unit)
 		_ = os.Remove(link)
 		if err := os.Symlink("/usr/lib/systemd/system/"+unit, link); err != nil {

@@ -160,9 +160,10 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 		return err
 	}
 	// The same services as the two-copy layout's, but its own checks: the firewall from the
-	// first start, logs rotated, Bluetooth when a desktop brings it.
+	// first start, logs rotated, Bluetooth when a desktop brings it. Not the QEMU guest agent:
+	// its udev rule starts it in a VM, and a real machine would wait for its device.
 	for _, unit := range []string{"systemd-networkd.service", "systemd-resolved.service", "iwd.service", "systemd-timesyncd.service",
-		"system-configd.service", "qemu-guest-agent.service", "system-config-firewall.service", "logrotate.timer", "bluetooth.service"} {
+		"system-configd.service", "system-config-firewall.service", "logrotate.timer", "bluetooth.service"} {
 		if exists(filepath.Join(root, "usr/lib/systemd/system", unit)) {
 			if err = sandbox(root, "/usr/bin/systemctl", "enable", unit); err != nil {
 				return err
