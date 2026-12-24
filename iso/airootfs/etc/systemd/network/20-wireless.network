@@ -5,3 +5,9 @@ Name=wl*
 DHCP=yes
 IPv6PrivacyExtensions=yes
 IgnoreCarrierLoss=3s
+
+[DHCPv4]
+RouteMetric=1536
+
+[IPv6AcceptRA]
+RouteMetric=1536
