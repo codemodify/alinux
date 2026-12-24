@@ -149,6 +149,14 @@ func (s *Service) do(ctx context.Context, uid int, r Request, say func(Reply)) e
 		if err != nil {
 			return err
 		}
+		// The finger enrolled again: the old one goes from a reader that keeps them, or
+		// the same finger kept twice would answer with the one forgotten.
+		names, templates := s.Store.Templates(uid, d.Name())
+		if i := slices.Index(names, r.Finger); i >= 0 {
+			if err := d.Forget(ctx, templates[i]); err != nil {
+				log.Printf("enroll for %d: the old %s: %v", uid, r.Finger, err)
+			}
+		}
 		if err := s.Store.Save(uid, r.Finger, d.Name(), t); err != nil {
 			return err
 		}

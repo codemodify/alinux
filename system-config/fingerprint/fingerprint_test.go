@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -146,3 +147,53 @@ func TestNoService(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// forgetful is the virtual reader, counting what it is told to forget.
+type forgetful struct {
+	*Virtual
+	mu     sync.Mutex
+	forgot [][]byte
+}
+
+func (f *forgetful) Forget(_ context.Context, t []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.forgot = append(f.forgot, t)
+	return nil
+}
+
+// A finger enrolled again: the old template goes from the reader.
+func TestEnrollAgain(t *testing.T) {
+	dir := t.TempDir()
+	sock := filepath.Join(dir, "socket")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &forgetful{Virtual: NewVirtual()}
+	s := &Service{Store: Store{Folder: filepath.Join(dir, "lib")},
+		Readers: func() []Reader { return nil },
+		Open:    func() (Device, error) { return f, nil },
+		Peer:    PeerUID}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Serve(ctx, l)
+	c := Client{Socket: sock}
+	for round, name := range []string{"a", "b"} {
+		done := make(chan error)
+		go func() { done <- c.Enroll(ctx, "left-thumb", func(int, int) {}) }()
+		for range 3 {
+			for !f.Touch(name) {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		f.mu.Lock()
+		if len(f.forgot) != round {
+			t.Errorf("round %d: forgot %q", round, f.forgot)
+		}
+		f.mu.Unlock()
+	}
+}

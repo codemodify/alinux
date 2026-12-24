@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
+	"os"
 	"slices"
 	"time"
 
@@ -39,12 +41,19 @@ func init() {
 			if err != nil {
 				return nil, err
 			}
+			if err := h.Reset(); err != nil { // as the reader's own software does: a clean start
+				log.Printf("synaptics: reset: %v", err)
+			}
 			if err := h.Claim(0); err != nil {
 				h.Close()
 				return nil, err
 			}
 			name := fmt.Sprintf("Synaptics reader %04x:%04x", dev.Vendor(), dev.Product())
-			s, err := openSynaptics(context.Background(), usbLink{h}, name)
+			var l link = usbLink{h}
+			if os.Getenv("SYSTEM_FINGERPRINT_TRACE") == "1" {
+				l = traced{l}
+			}
+			s, err := openSynaptics(context.Background(), l, name)
 			if err != nil {
 				h.Release(0)
 				h.Close()
@@ -139,6 +148,28 @@ func (u usbLink) Interrupt(ctx context.Context, ep uint8, buf []byte) (int, erro
 func (u usbLink) Close() error {
 	u.h.Release(0)
 	return u.h.Close()
+}
+
+// traced logs each transfer, to see what a reader says (SYSTEM_FINGERPRINT_TRACE=1).
+type traced struct{ link }
+
+func (t traced) Bulk(ctx context.Context, ep uint8, buf []byte, timeout time.Duration) (int, error) {
+	if ep&0x80 == 0 {
+		log.Printf("trace: out %#02x % x", ep, buf)
+	}
+	n, err := t.link.Bulk(ctx, ep, buf, timeout)
+	if ep&0x80 != 0 {
+		log.Printf("trace: in %#02x % x (%v)", ep, buf[:max(n, 0)], err)
+	} else if err != nil {
+		log.Printf("trace: out %#02x: %v", ep, err)
+	}
+	return n, err
+}
+
+func (t traced) Interrupt(ctx context.Context, ep uint8, buf []byte) (int, error) {
+	n, err := t.link.Interrupt(ctx, ep, buf)
+	log.Printf("trace: interrupt %#02x % x (%v)", ep, buf[:max(n, 0)], err)
+	return n, err
 }
 
 type synaptics struct {
@@ -292,12 +323,18 @@ func (s *synaptics) command(ctx context.Context, id byte, payload []byte, each f
 
 // wait waits for the interrupt saying a reply is ready, then asks for it.
 func (s *synaptics) wait(ctx context.Context) error {
-	buf := make([]byte, 7)
+	buf := make([]byte, 8) // the endpoint's packet
 	for {
-		n, err := s.l.Interrupt(ctx, synInterrupt, buf)
+		// Renewed every few seconds: a wait that is never answered is asked again.
+		short, stop := context.WithTimeout(ctx, 5*time.Second)
+		n, err := s.l.Interrupt(short, synInterrupt, buf)
+		stop()
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if short.Err() != nil {
+				continue
 			}
 			return err
 		}
