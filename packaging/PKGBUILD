@@ -74,6 +74,8 @@ package_system-config() {
   # Each person's own settings, such as sound and screens, from their login on.
   install -Dm644 "$from/systemd/user/system-configd.service" "$pkgdir/usr/lib/systemd/user/system-configd.service"
   install -Dm644 -t "$pkgdir/usr/share/system-config/hardware.d" "$from"/hardware.d/*.rules
+  # A network link on USB comes after the built-in ones (10-system-usb.network).
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/network" "$from"/systemd/network/*.network
   install -Dm644 "$from/systemd/system-config-authority.conf" "$pkgdir/usr/share/dbus-1/system.d/system-config-authority.conf"
   install -d "$pkgdir/usr/lib/systemd/user/default.target.wants"
   ln -s ../system-configd.service "$pkgdir/usr/lib/systemd/user/default.target.wants/system-configd.service"

@@ -1,0 +1,17 @@
+# system-config: a network link on USB (a phone sharing its connection, a dongle,
+# the network a KVM's USB port brings). It reaches the internet like any other,
+# but a link built into the machine comes first: its routes weigh 1024, these
+# 2048. Found on a mini PC whose KVM handed out a default route that went nowhere.
+# A link set up in Settings (00-system-config-*.network) is matched before this.
+[Match]
+Name=en* eth* wl*
+Property=ID_BUS=usb
+
+[Network]
+DHCP=yes
+
+[DHCPv4]
+RouteMetric=2048
+
+[IPv6AcceptRA]
+RouteMetric=2048
