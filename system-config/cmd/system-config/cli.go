@@ -181,7 +181,7 @@ func (c *cli) print(a settings.Area) {
 				indent = "    "
 			}
 			for _, f := range s.Fields {
-				if f.Kind.Private() || f.Kind == settings.Try || f.ReadOnly && r.Values[f.ID] == "" {
+				if f.Kind.Private() || f.Kind == settings.Try || f.ReadOnly && r.Values[f.ID] == "" || !r.Has(f.ID) || f.Hidden {
 					continue
 				}
 				name := ""
