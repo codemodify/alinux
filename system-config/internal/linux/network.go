@@ -37,8 +37,8 @@ func (p network) Read(ctx context.Context) ([]Section, error) {
 		{ID: "current", Title: "Addresses now", Kind: Text, ReadOnly: true},
 		{ID: "method", Title: "Addresses", Kind: Choice, Required: true, Options: []Option{
 			{Value: "automatic", Title: "Automatic"}, {Value: "manual", Title: "Set by hand"}, {Value: "off", Title: "Connection off"}}},
-		{ID: "address", Title: "Address", Help: "For addresses set by hand, with the prefix length, such as 192.168.1.10/24. Separate several with spaces", Kind: Text},
-		{ID: "gateway", Title: "Gateway", Help: "For addresses set by hand: the router's address", Kind: Text},
+		{ID: "address", Title: "Address", Help: "For addresses set by hand, with the prefix length, such as 192.168.1.10/24. Separate several with spaces", Kind: Text, When: "method=manual"},
+		{ID: "gateway", Title: "Gateway", Help: "For addresses set by hand: the router's address", Kind: Text, When: "method=manual"},
 		{ID: "dns", Title: "Name servers", Help: "Empty uses those the network offers. Separate several with spaces", Kind: Text},
 		{ID: "signin", Title: "Company sign-in", Help: "802.1X, for a cable network that signs each machine in", Kind: Text, ReadOnly: true},
 	}}

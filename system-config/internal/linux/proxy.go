@@ -38,8 +38,8 @@ func (p proxy) values() Values {
 func (p proxy) Read(context.Context) ([]Section, error) {
 	return []Section{{ID: "proxy", Title: "Proxy", Help: "Programs started after the next login use it", Fields: []Field{
 		{ID: "on", Title: "Use a proxy", Kind: Switch},
-		{ID: "address", Title: "Address", Help: "Such as http://proxy.example.org:3128", Kind: Text},
-		{ID: "except", Title: "Not for", Help: "Names and addresses reached without it, such as localhost .example.org. Separate several with spaces", Kind: Text},
+		{ID: "address", Title: "Address", Help: "Such as http://proxy.example.org:3128", Kind: Text, When: "on"},
+		{ID: "except", Title: "Not for", Help: "Names and addresses reached without it, such as localhost .example.org. Separate several with spaces", Kind: Text, When: "on"},
 	}, Records: single(p.values())}}, nil
 }
 

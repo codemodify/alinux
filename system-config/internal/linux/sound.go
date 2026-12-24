@@ -92,11 +92,13 @@ type pwObject struct {
 
 // soundCard is a PipeWire device: a sound card, a USB headset, a Bluetooth one.
 type soundCard struct {
-	ID       int
-	Profiles []pwProfile
-	Profile  int
-	Routes   []pwRoute // the sockets it offers
-	Now      []pwRoute // those in use, one for each of its devices
+	ID          int
+	Name        string // PipeWire's device.name, which stays the same while the card is there
+	Description string
+	Profiles    []pwProfile
+	Profile     int
+	Routes      []pwRoute // the sockets it offers
+	Now         []pwRoute // those in use, one for each of its devices
 }
 
 // soundState is all PipeWire tells that this page shows.
@@ -136,7 +138,8 @@ func (p sound) devices(ctx context.Context) (s soundState, err error) {
 			if o.Info == nil || prop(o.Info.Props, "media.class") != "Audio/Device" {
 				continue
 			}
-			c := soundCard{ID: o.ID, Profile: -1, Routes: o.Info.Params.EnumRoute, Now: o.Info.Params.Route}
+			c := soundCard{ID: o.ID, Name: prop(o.Info.Props, "device.name"), Profile: -1, Routes: o.Info.Params.EnumRoute, Now: o.Info.Params.Route,
+				Description: cmp.Or(prop(o.Info.Props, "device.description"), prop(o.Info.Props, "device.nick"), prop(o.Info.Props, "device.name"))}
 			for _, f := range o.Info.Params.EnumProfile {
 				if f.Available != "no" {
 					c.Profiles = append(c.Profiles, f)
@@ -364,10 +367,29 @@ func (p sound) Read(ctx context.Context) ([]Section, error) {
 		}
 		return sec
 	}
+	// Every card with a choice of profile, as KDE lists them: a card set to Off has
+	// no speaker nor microphone left above, and only here can it be set back.
+	cards := Section{ID: "cards", Title: "Sound cards", Help: "How each card is used. A card set to Off plays and records nothing until it is set again here",
+		List: true, Each: true, Instant: true, None: "No sound card found.", Fields: []Field{
+			{ID: "profile", Title: "Profile", Help: "Its channels, and for a headset its quality", Kind: Choice, Required: true}}}
+	for _, c := range s.Cards {
+		if c.Name == "" || len(c.Profiles) < 2 {
+			continue
+		}
+		r := Record{Key: c.Name, Title: c.Description, Values: Values{}, Options: map[string][]Option{}}
+		for _, f := range c.Profiles {
+			r.Options["profile"] = append(r.Options["profile"], Option{Value: f.Name, Title: cmp.Or(f.Description, f.Name)})
+			if f.Index == c.Profile {
+				r.Values["profile"] = f.Name
+			}
+		}
+		cards.Records = append(cards.Records, r)
+	}
+	slices.SortFunc(cards.Records, func(a, b Record) int { return strings.Compare(a.Title+a.Key, b.Title+b.Key) })
 	hearing := Section{ID: "hearing", Title: "Hearing", Export: true, Fields: []Field{
 		{ID: "mono", Title: "Mono sound", Help: "Both ears hear everything: the left and right sides played together", Kind: Switch},
 	}, Records: single(Values{"mono": SwitchValue(p.mono(ctx))})}
-	return []Section{device(true), device(false), stream(true), stream(false), hearing}, nil
+	return []Section{device(true), device(false), stream(true), stream(false), cards, hearing}, nil
 }
 
 // monoSetting is WirePlumber's: every speaker plays left and right together.
@@ -404,6 +426,30 @@ func (p sound) Apply(ctx context.Context, c Change) (*Request, error) {
 	if err != nil {
 		return nil, err
 	}
+	run := func(name string, args ...string) error { _, err := p.h.Run(ctx, "", name, args...); return err }
+	// profile sets a card's profile by its name.
+	profile := func(card soundCard, name string) error {
+		for _, f := range card.Profiles {
+			if f.Name == name {
+				return run("wpctl", "set-profile", strconv.Itoa(card.ID), strconv.Itoa(f.Index))
+			}
+		}
+		return Errorf("profile", "the card has no such profile")
+	}
+	if c.Section == "cards" {
+		if c.Action != "" {
+			return nil, wrongRequest(c)
+		}
+		for _, card := range s.Cards {
+			if card.Name == c.Key && card.Name != "" {
+				if !c.Changed("profile") {
+					return nil, nil
+				}
+				return nil, profile(card, c.Values["profile"])
+			}
+		}
+		return nil, Errorf("", "%s is not here now", c.Key)
+	}
 	var d *soundDevice
 	for i, x := range s.All {
 		if c.Section == "playing" || c.Section == "recording" {
@@ -418,7 +464,6 @@ func (p sound) Apply(ctx context.Context, c Change) (*Request, error) {
 		return nil, Errorf("", "%s is not here now", c.Key)
 	}
 	id := strconv.Itoa(d.ID)
-	run := func(name string, args ...string) error { _, err := p.h.Run(ctx, "", name, args...); return err }
 	if c.Action == "test" {
 		return nil, p.test(ctx, c, *d)
 	}
@@ -468,16 +513,7 @@ func (p sound) Apply(ctx context.Context, c Change) (*Request, error) {
 	}
 	card := s.Cards[d.Card]
 	if c.Changed("profile") {
-		index := -1
-		for _, f := range card.Profiles {
-			if f.Name == c.Values["profile"] {
-				index = f.Index
-			}
-		}
-		if index < 0 {
-			return nil, Errorf("profile", "the card has no such profile")
-		}
-		if err := run("wpctl", "set-profile", strconv.Itoa(d.Card), strconv.Itoa(index)); err != nil {
+		if err := profile(card, c.Values["profile"]); err != nil {
 			return nil, err
 		}
 	}

@@ -181,6 +181,28 @@ func (e *Engine) apply(ctx context.Context, p settings.Part, user string, reques
 				return nil, nil, settings.Errorf(id, "%s has no %s", current.Title, strings.ToLower(f.Title))
 			}
 		}
+		// A change made only of fields that do not count, as slow keys' time while
+		// they are off, would do nothing and be lost: it is refused. Among others,
+		// as an undo's or an import's, such fields go along unseen.
+		fields, after := current.Fields(section.Fields), maps.Clone(current.Values)
+		maps.Copy(after, given)
+		var idle error
+		for _, f := range fields {
+			if _, ok := given[f.ID]; !ok {
+				continue
+			}
+			wait := settings.Waits(fields, f, after)
+			if wait == "" {
+				idle = nil
+				break
+			}
+			if idle == nil {
+				idle = settings.Errorf(f.ID, "%s counts only with %s", f.Title, wait)
+			}
+		}
+		if idle != nil {
+			return nil, nil, idle
+		}
 		change.Values = settings.Values{}
 		before := settings.Values{}
 		for _, f := range section.Fields {

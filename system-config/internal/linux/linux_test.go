@@ -240,6 +240,9 @@ func TestGraphics(t *testing.T) {
 		t.Fatal(err)
 	}
 	sections, _ := p.Read(ctx)
+	if r := sections[0].Records; r[2].Has("on") || r[2].Values["state"] != "Not yet" {
+		t.Fatal("ScreenView has a switch", r[2])
+	}
 	if r := sections[0].Records; r[0].Values["on"] != On || r[1].Values["on"] != Off || !strings.HasPrefix(r[0].Values["security"], "Not encrypted") || !strings.Contains((*calls)[len(*calls)-1], "tcp dport 5900 accept") {
 		t.Fatal(r, *calls)
 	}
@@ -496,7 +499,7 @@ func TestEffects(t *testing.T) {
 
 func TestSound(t *testing.T) {
 	h, calls := host(t, nil, map[string]string{"pw-dump": `[
-	{"id":30,"type":"PipeWire:Interface:Device","info":{"props":{"media.class":"Audio/Device"},"params":{
+	{"id":30,"type":"PipeWire:Interface:Device","info":{"props":{"media.class":"Audio/Device","device.name":"alsa_card.pci","device.description":"Built-in Audio"},"params":{
 	  "EnumProfile":[{"index":0,"name":"off","description":"Off","available":"yes"},{"index":1,"name":"stereo","description":"Stereo","available":"yes"},{"index":2,"name":"surround","description":"5.1","available":"no"}],
 	  "Profile":[{"index":1,"name":"stereo"}],
 	  "EnumRoute":[{"index":0,"direction":"Output","name":"speaker","description":"Speakers","available":"unknown","devices":[1]},
@@ -514,7 +517,7 @@ func TestSound(t *testing.T) {
 	    {"subject":41,"key":"target.object","type":"Spa:Id","value":"speakers"}]}]`})
 	p := sound{h}
 	sections, err := p.Read(ctx)
-	if err != nil || len(sections) != 5 || sections[4].ID != "hearing" {
+	if err != nil || len(sections) != 6 || sections[5].ID != "hearing" {
 		t.Fatal(sections, err)
 	}
 	out := sections[0].Records[0]
@@ -546,6 +549,16 @@ func TestSound(t *testing.T) {
 	}
 	if err = apply(t, p, Request{Section: "playing", Key: "41", Values: Values{"device": ""}}); err != nil ||
 		!slices.Contains(*calls, `pw-metadata 41 target.object "" Spa:String:JSON`) {
+		t.Fatal(err, *calls)
+	}
+	// A card set to Off keeps its place among the cards, to be set back there.
+	if card := sections[4].Records; sections[4].ID != "cards" || len(card) != 1 || card[0].Key != "alsa_card.pci" || card[0].Title != "Built-in Audio" ||
+		card[0].Values["profile"] != "stereo" || len(card[0].Options["profile"]) != 2 {
+		t.Fatal(sections[4])
+	}
+	before := len(*calls)
+	if err = apply(t, p, Request{Section: "cards", Key: "alsa_card.pci", Values: Values{"profile": "off"}}); err != nil ||
+		!slices.Contains((*calls)[before:], "wpctl set-profile 30 0") {
 		t.Fatal(err, *calls)
 	}
 	if err = apply(t, p, Request{Section: "outputs", Key: "speakers", Action: "test"}); err != nil || !strings.HasPrefix((*calls)[len(*calls)-1], "pw-play --target speakers ") {

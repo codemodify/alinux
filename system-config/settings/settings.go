@@ -4,6 +4,7 @@
 package settings
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -103,6 +104,38 @@ type Field struct {
 	// Hidden is a value of the record that changes with it, but that no form shows:
 	// a window sets it from what it draws, as a screen's place in an arrangement.
 	Hidden bool `json:"hidden,omitempty"`
+	// When is what must hold for it to count, as the time of slow keys counts only
+	// while slow keys are on: "id", a switch that is on, or "id=value", a field
+	// holding that value; several are separated by commas, and all must hold. A
+	// window greys it while it does not count, and a change to it alone is refused.
+	When string `json:"when,omitempty"`
+}
+
+// Waits says what must hold first for f to count among values, as "slow keys on";
+// "" when it counts. fields are the record's, to name what it waits for.
+func Waits(fields []Field, f Field, values Values) string {
+	for _, cond := range strings.Split(f.When, ",") {
+		id, want, choice := strings.Cut(strings.TrimSpace(cond), "=")
+		if id == "" {
+			continue
+		}
+		if !choice {
+			want = On
+		}
+		if values[id] == want {
+			continue
+		}
+		need, _ := FindField(fields, id)
+		name := strings.ToLower(cmp.Or(need.Title, id))
+		if !choice {
+			return name + " on"
+		}
+		if o, ok := FindOption(need.Options, want); ok {
+			want = strings.ToLower(o.Label())
+		}
+		return name + ": " + want
+	}
+	return ""
 }
 
 // Holds tells whether it holds a value that can be changed.

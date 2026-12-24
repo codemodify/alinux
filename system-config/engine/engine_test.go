@@ -38,7 +38,7 @@ func (f *fake) Read(context.Context) ([]Section, error) {
 	}
 	return []Section{{ID: "link", Title: "Link", KeepWithin: 60, Fields: []Field{
 		{ID: "method", Title: "Method", Kind: Choice, Options: Options("automatic", "manual")},
-		{ID: "address", Title: "Address", Kind: Text}, {ID: "state", Title: "State", Kind: Text, ReadOnly: true}},
+		{ID: "address", Title: "Address", Kind: Text, When: "method=manual"}, {ID: "state", Title: "State", Kind: Text, ReadOnly: true}},
 		Records: []Record{{Values: maps.Clone(f.link)}}}, users}, nil
 }
 func (f *fake) Apply(_ context.Context, c Change) (*Request, error) {
@@ -189,6 +189,21 @@ func TestBadRequestsChangeNothing(t *testing.T) {
 	}
 	if len(e.History()) != 0 || len(f.users) != 1 || e.Pending() != nil {
 		t.Fatal(e.History(), f.users)
+	}
+}
+
+// A change made only of fields that do not count is refused, saying what they wait
+// for; with a field that counts, it goes through.
+func TestFieldThatDoesNotCount(t *testing.T) {
+	f := newFake()
+	e := open(t, t.TempDir(), f)
+	_, err := e.Apply(ctx, "ann", Request{Area: "net", Section: "link", Values: Values{"address": "192.0.2.1/24"}}, nil)
+	var wrong *Error
+	if !errors.As(err, &wrong) || wrong.Field != "address" || wrong.Message != "Address counts only with method: manual" || f.get("address") != "" {
+		t.Fatal(err, f.link)
+	}
+	if p, err := e.Apply(ctx, "ann", manual("192.0.2.1/24"), nil); err != nil || p == nil || f.get("address") != "192.0.2.1/24" {
+		t.Fatal(err, f.link)
 	}
 }
 

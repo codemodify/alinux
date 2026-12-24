@@ -480,17 +480,17 @@ const usualSlow, usualBounce = 300, 500
 
 // typingHelp is for those who find keys hard to press, as every desktop has it.
 func typingHelp(i input) Section {
-	ms := func(id, title, help string) Field {
-		return Field{ID: id, Title: title, Help: help, Kind: Number, Unit: "ms", Min: 50, Max: 5000, Required: true, Beside: true}
+	ms := func(id, title, help, when string) Field {
+		return Field{ID: id, Title: title, Help: help, Kind: Number, Unit: "ms", Min: 50, Max: 5000, Required: true, Beside: true, When: when}
 	}
 	values := Values{"sticky": SwitchValue(i.StickyKeys), "slow": SwitchValue(i.SlowKeys > 0), "bounce": SwitchValue(i.BounceKeys > 0),
 		"slow_for": strconv.Itoa(cmp.Or(i.SlowKeys, usualSlow)), "bounce_for": strconv.Itoa(cmp.Or(i.BounceKeys, usualBounce))}
 	return Section{ID: "typing", Title: "Typing", Export: true, Fields: []Field{
 		{ID: "sticky", Title: "Sticky keys", Help: "Shift, Ctrl, Alt and Super pressed alone are held for the next key; pressed twice, until pressed again", Kind: Switch},
 		{ID: "slow", Title: "Slow keys", Help: "A key counts only once it is held a while", Kind: Switch},
-		ms("slow_for", "Held for", "How long a key is held before it counts"),
+		ms("slow_for", "Held for", "How long a key is held before it counts", "slow"),
 		{ID: "bounce", Title: "Bounce keys", Help: "A key pressed again too soon is left out", Kind: Switch},
-		ms("bounce_for", "Within", "How soon after it is let go a key pressed again is left out"),
+		ms("bounce_for", "Within", "How soon after it is let go a key pressed again is left out", "bounce"),
 		{ID: "try", Title: "Test area", Help: "Type here to test the settings", Kind: Try},
 	}, Records: single(values)}
 }

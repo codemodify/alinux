@@ -44,10 +44,12 @@ func (p graphics) Read(context.Context) ([]Section, error) {
 		if !sv.secure {
 			v["security"] = "Not encrypted: what is on the screen and all that is typed cross the network as they are, and only the first 8 letters of the password count. Only on a network you trust, or through an SSH tunnel"
 		}
-		if !slices.Contains(ready, sv.id) {
-			v["state"] = "Not yet"
+		r := Record{Key: sv.id, Title: sv.title, Values: v}
+		if !slices.Contains(ready, sv.id) && v["on"] == Off {
+			// Told of, with no switch that could only say no.
+			v["state"], r.Lacks = "Not yet", []string{"on"}
 		}
-		s.Records = append(s.Records, Record{Key: sv.id, Title: sv.title, Values: v})
+		s.Records = append(s.Records, r)
 	}
 	return []Section{s}, err
 }

@@ -159,10 +159,10 @@ func (p look) night() Section {
 	}
 	return Section{ID: "night", Title: "Night light", Help: "Less blue light in the evening, easier on the eyes", Export: true, Fields: []Field{
 		{ID: "on", Title: "Night light", Kind: Switch},
-		{ID: "warmth", Title: "Warmth", Kind: Choice, Required: true, Options: warmths},
-		{ID: "when", Title: "When", Kind: Choice, Required: true, Options: Titled("evening", "In the hours below", "always", "All the time")},
-		{ID: "from", Title: "From", Help: "As 20:00", Kind: Text},
-		{ID: "to", Title: "Until", Help: "As 07:00", Kind: Text},
+		{ID: "warmth", Title: "Warmth", Kind: Choice, Required: true, Options: warmths, When: "on"},
+		{ID: "when", Title: "When", Kind: Choice, Required: true, Options: Titled("evening", "In the hours below", "always", "All the time"), When: "on"},
+		{ID: "from", Title: "From", Help: "As 20:00", Kind: Text, When: "on,when=evening"},
+		{ID: "to", Title: "Until", Help: "As 07:00", Kind: Text, When: "on,when=evening"},
 	}, Records: single(v)}
 }
 
@@ -341,8 +341,8 @@ func (p look) wallpaper() (Section, error) {
 	}
 	return Section{ID: "wallpaper", Title: "Wallpaper", Export: true, Fields: []Field{
 		{ID: "picture", Title: "Behind the windows", Kind: Choice, Required: true, Options: options},
-		{ID: "file", Title: "Your picture", Help: "Its full path, such as /home/you/Pictures/sea.jpg, for a picture of yours", Kind: Text},
-		{ID: "color", Title: "Colour", Help: "For a plain colour", Kind: Choice, Options: colours},
+		{ID: "file", Title: "Your picture", Help: "Its full path, such as /home/you/Pictures/sea.jpg, for a picture of yours", Kind: Text, When: "picture=" + ownPicture},
+		{ID: "color", Title: "Colour", Help: "For a plain colour", Kind: Choice, Options: colours, When: "picture=" + plainColor},
 	}, Records: single(values)}, err
 }
 
