@@ -48,8 +48,9 @@ func (p network) wifi(ctx context.Context) ([]Section, error) {
 		return nil, nil
 	}
 	powered := value[bool](all[device][iwd+".Device"], "Powered")
-	radio := Section{ID: "radio", Title: "Wi-Fi", Fields: []Field{{ID: "on", Title: "Wi-Fi", Kind: Switch}},
-		Records: single(Values{"on": SwitchValue(powered)})}
+	choice, _ := p.h.wifiCountry()
+	radio := Section{ID: "radio", Title: "Wi-Fi", Fields: []Field{{ID: "on", Title: "Wi-Fi", Kind: Switch}, p.h.countryField()},
+		Records: single(Values{"on": SwitchValue(powered), "country": choice})}
 	list := Section{ID: "wifi", Title: "Wi-Fi networks", List: true, Fields: []Field{
 		{ID: "state", Title: "State", Kind: Text, ReadOnly: true},
 		{ID: "signal", Title: "Signal", Kind: Text, ReadOnly: true},
@@ -149,6 +150,14 @@ func (p network) applyWifi(ctx context.Context, c Change) (*Request, error) {
 	}
 	device, station := station(all)
 	if c.Section == "radio" && c.Action == "" && device != "" {
+		if c.Changed("country") {
+			if err := p.h.setWifiCountry(c.Values["country"]); err != nil {
+				return nil, err
+			}
+			if !c.Changed("on") {
+				return nil, nil
+			}
+		}
 		return nil, p.h.setProperty(ctx, iwd, device, iwd+".Device.Powered", c.Values["on"] == On)
 	}
 	if c.Section != "wifi" || station == "" {

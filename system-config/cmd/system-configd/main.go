@@ -59,6 +59,7 @@ func run(args []string) error {
 	go linux.WatchBattery(ctx, host)
 	go linux.WatchDiskSpace(ctx, host)
 	go linux.FollowNetworks(ctx, host)
+	go linux.FollowWifiCountry(ctx, host)
 	go answerForPolkit(ctx)
 	if events, err := devices.Watch(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "system-configd: devices are not watched:", err)

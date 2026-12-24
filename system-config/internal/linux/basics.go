@@ -2,6 +2,7 @@ package linux
 
 import (
 	"context"
+	"log"
 	"regexp"
 	"runtime"
 	"slices"
@@ -128,6 +129,9 @@ func (p clock) Apply(ctx context.Context, c Change) (*Request, error) {
 	if c.Changed("zone") {
 		if err := p.h.call(ctx, timedate1, timedatePath, timedate1+".SetTimezone", []any{c.Values["zone"], false}); err != nil {
 			return nil, err
+		}
+		if err := p.h.useWifiCountry(); err != nil { // automatic follows the time zone
+			log.Printf("%v", err)
 		}
 	}
 	if c.Changed("automatic") {
