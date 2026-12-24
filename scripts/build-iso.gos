@@ -167,7 +167,60 @@ func build(args []string) error {
 	if err := removeWork(buildDir); err != nil {
 		return err
 	}
+	images, _ := filepath.Glob(filepath.Join(out, "*.iso"))
+	for _, image := range images {
+		if err := readOnlySeed(image, buildDir); err != nil {
+			return err
+		}
+	}
 	return run("ls", "-lh", out)
+}
+
+// readOnlySeed puts a random seed file with the read-only mark on the image's EFI
+// part. systemd-boot then leaves the seed alone. Without the file it opens one for
+// writing, and on a medium that refuses writes without saying it is read-only (an
+// ISO a KVM serves as a write-protected USB disk) the firmware's FAT driver then
+// opens nothing more: "Error opening root path: Write protected", and the machine
+// is back in its firmware. A CD says it is read-only, so it started either way.
+func readOnlySeed(image, buildDir string) error {
+	out, err := output("sfdisk", "--json", image)
+	if err != nil {
+		return err
+	}
+	var table struct {
+		PartitionTable struct {
+			SectorSize int `json:"sectorsize"`
+			Partitions []struct {
+				Start int    `json:"start"`
+				Type  string `json:"type"`
+			} `json:"partitions"`
+		} `json:"partitiontable"`
+	}
+	if err := json.Unmarshal(out, &table); err != nil {
+		return fmt.Errorf("%s: partitions: %w", image, err)
+	}
+	const esp = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+	t := table.PartitionTable
+	for _, p := range t.Partitions {
+		if !strings.EqualFold(p.Type, esp) {
+			continue
+		}
+		size := t.SectorSize
+		if size == 0 {
+			size = 512
+		}
+		seed := filepath.Join(buildDir, "random-seed")
+		if err := os.WriteFile(seed, make([]byte, 32), 0o644); err != nil {
+			return err
+		}
+		defer os.Remove(seed)
+		at := fmt.Sprintf("%s@@%d", image, p.Start*size)
+		if err := run("mcopy", "-o", "-i", at, seed, "::/loader/random-seed"); err != nil {
+			return err
+		}
+		return run("mattrib", "-i", at, "+r", "::/loader/random-seed")
+	}
+	return fmt.Errorf("%s: no EFI part", image)
 }
 
 // A spinoff's definition, as build-packages.gos checked it.
