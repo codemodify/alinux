@@ -2,7 +2,9 @@ package engine
 
 import (
 	"bytes"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -60,6 +62,26 @@ var validCommand = regexp.MustCompile(`^(/usr/(lib|bin)/)?[a-z0-9][a-z0-9/._-]{0
 type DistroSource struct {
 	URL string `json:"url"`
 	Key string `json:"key"`
+	// SecureBoot is the certificate, in PEM, of the key that signs the installer
+	// image. Machines with keys of their own add it to their firmware's database,
+	// so that the image starts there with Secure Boot on (the owner, 2026-12-25).
+	SecureBoot string `json:"secure_boot,omitempty"`
+}
+
+// releaseCertificate is the certificate the installer image is signed with, in
+// DER, or nil.
+func (d Distro) releaseCertificate() []byte {
+	if d.Source == nil || d.Source.SecureBoot == "" {
+		return nil
+	}
+	block, _ := pem.Decode([]byte(d.Source.SecureBoot))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil
+	}
+	if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+		return nil
+	}
+	return block.Bytes
 }
 
 var (
@@ -173,6 +195,8 @@ func (d *Distro) complete() error {
 		return errors.New("source.url is the http or https address of the repository")
 	case d.Source != nil && !validSourceKey.MatchString(d.Source.Key):
 		return errors.New("source.key is the signing key's fingerprint: 40 hexadecimal capitals")
+	case d.Source != nil && d.Source.SecureBoot != "" && d.releaseCertificate() == nil:
+		return errors.New("source.secure_boot is a certificate in PEM")
 	case d.Start != "terminal" && d.Start != "graphical":
 		return errors.New("start is terminal or graphical")
 	case d.Disk.SystemGiB < 4 || d.Disk.SystemGiB > 200:

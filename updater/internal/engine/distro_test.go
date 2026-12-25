@@ -1,10 +1,13 @@
 package engine
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/codemodify/alinux/updater/internal/secureboot"
 )
 
 func TestDistro(t *testing.T) {
@@ -103,5 +106,29 @@ func TestParent(t *testing.T) {
 		if _, err = parseDistro([]byte(`{"format":1,"id":"c","name":"C","parent":"` + parent + `","packages":[]}`)); err == nil {
 			t.Fatal("a parent that is not a layer:", parent)
 		}
+	}
+}
+
+// TestReleaseCertificate: source.secure_boot is a certificate in PEM, and the
+// installation enrolls it; anything else is refused.
+func TestReleaseCertificate(t *testing.T) {
+	dir := t.TempDir()
+	if err := secureboot.MakeReleaseKey(dir, "clinux release"); err != nil {
+		t.Fatal(err)
+	}
+	cert, _ := secureboot.Certificate(dir, secureboot.DB)
+	source := map[string]any{"url": "http://10.0.2.2:8737", "key": strings.Repeat("A", 40), "secure_boot": string(cert)}
+	text, _ := json.Marshal(map[string]any{"format": 1, "id": "clinux", "name": "clinux", "packages": []string{}, "source": source})
+	d, err := parseDistro(text)
+	if err != nil || len(releaseCertificates(d)) != 1 {
+		t.Fatal(err, releaseCertificates(d))
+	}
+	source["secure_boot"] = "not a certificate"
+	text, _ = json.Marshal(map[string]any{"format": 1, "id": "clinux", "name": "clinux", "packages": []string{}, "source": source})
+	if _, err = parseDistro(text); err == nil || !strings.Contains(err.Error(), "source.secure_boot") {
+		t.Fatal(err)
+	}
+	if d, _ = parseDistro([]byte(`{"format":1,"id":"a","name":"A","packages":[]}`)); releaseCertificates(d) != nil {
+		t.Fatal("a certificate from nowhere")
 	}
 }

@@ -1,6 +1,7 @@
 package secureboot
 
 import (
+	"bytes"
 	"embed"
 	"encoding/binary"
 	"encoding/hex"
@@ -46,6 +47,7 @@ var (
 	certPKCS7        = mustGUID("4aafd29d-68df-49ee-8aa9-347d375665a7")
 	microsoftOwner   = mustGUID("77fa9abd-0359-4d32-bd60-28f4e78f784b")
 	timeBasedWritten = uint32(0x01 | 0x02 | 0x04 | 0x20) // non-volatile, boot and run time, time-based authenticated
+	appendWrite      = uint32(0x40)                      // added to what the variable holds
 )
 
 // Microsoft's certificates, from github.com/microsoft/secureboot_objects: the graphics
@@ -95,14 +97,14 @@ func efiTime(t time.Time) []byte {
 
 // authenticated is a variable's new value signed by k as firmware takes it: an
 // EFI_VARIABLE_AUTHENTICATION_2 and then the data.
-func authenticated(k Key, name string, vendor GUID, data []byte, now time.Time) ([]byte, error) {
+func authenticated(k Key, name string, vendor GUID, attributes uint32, data []byte, now time.Time) ([]byte, error) {
 	stamp := efiTime(now)
 	var signedPart []byte
 	for _, u := range utf16.Encode([]rune(name)) {
 		signedPart = binary.LittleEndian.AppendUint16(signedPart, u)
 	}
 	signedPart = append(signedPart, vendor[:]...)
-	signedPart = binary.LittleEndian.AppendUint32(signedPart, timeBasedWritten)
+	signedPart = binary.LittleEndian.AppendUint32(signedPart, attributes)
 	signedPart = append(signedPart, stamp...)
 	signedPart = append(signedPart, data...)
 	signature, err := signed(k, oidData, signedPart, false, true)
@@ -127,8 +129,9 @@ type Variable struct {
 	Value  []byte // what is written to efivarfs: attributes, authentication, data
 }
 
-// Enrollment is what enrolling the keys in dir writes, with Microsoft's beside them.
-func Enrollment(dir string, now time.Time) ([]Variable, error) {
+// Enrollment is what enrolling the keys in dir writes, with Microsoft's beside them,
+// and the release certificates (DER) in the database too.
+func Enrollment(dir string, now time.Time, release ...[]byte) ([]Variable, error) {
 	owner, err := Owner(dir)
 	if err != nil {
 		return nil, err
@@ -145,6 +148,11 @@ func Enrollment(dir string, now time.Time) ([]Variable, error) {
 		vendor               GUID
 	}{{DB, "db-", KEK, imageSecurity}, {KEK, "kek-", PK, globalVariable}, {PK, "", PK, globalVariable}} {
 		data := signatureList(owner, keys[v.name].Cert.Raw)
+		if v.name == DB {
+			for _, c := range release {
+				data = append(data, signatureList(owner, c)...)
+			}
+		}
 		if v.prefix != "" {
 			certs, err := microsoftCerts(v.prefix)
 			if err != nil {
@@ -154,7 +162,7 @@ func Enrollment(dir string, now time.Time) ([]Variable, error) {
 				data = append(data, signatureList(microsoftOwner, c)...)
 			}
 		}
-		value, err := authenticated(keys[v.signer], v.name, v.vendor, data, now)
+		value, err := authenticated(keys[v.signer], v.name, v.vendor, timeBasedWritten, data, now)
 		if err != nil {
 			return nil, err
 		}
@@ -164,8 +172,8 @@ func Enrollment(dir string, now time.Time) ([]Variable, error) {
 	return out, nil
 }
 
-// Efivars is where Linux shows the firmware's variables.
-const Efivars = "/sys/firmware/efi/efivars"
+// Efivars is where Linux shows the firmware's variables (a variable for tests).
+var Efivars = "/sys/firmware/efi/efivars"
 
 func (g GUID) String() string {
 	b := g
@@ -175,9 +183,10 @@ func (g GUID) String() string {
 	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
 }
 
-// Enroll gives firmware in setup mode the keys in dir, with Microsoft's.
-func Enroll(dir string) error {
-	variables, err := Enrollment(dir, time.Now())
+// Enroll gives firmware in setup mode the keys in dir, with Microsoft's, and the
+// release certificates (DER) in the database.
+func Enroll(dir string, release ...[]byte) error {
+	variables, err := Enrollment(dir, time.Now(), release...)
 	if err != nil {
 		return err
 	}
@@ -187,6 +196,51 @@ func Enroll(dir string) error {
 		}
 	}
 	return nil
+}
+
+// Trusted says whether the firmware's database holds the certificate (DER).
+func Trusted(der []byte) (bool, error) {
+	db, err := os.ReadFile(filepath.Join(Efivars, DB+"-"+imageSecurity.String()))
+	if err != nil {
+		return false, err
+	}
+	return bytes.Contains(db, der), nil
+}
+
+// TrustAppend is what Trust writes: the certificate added to the database, signed
+// with the key exchange key in dir.
+func TrustAppend(dir string, der []byte, now time.Time) (Variable, error) {
+	owner, err := Owner(dir)
+	if err != nil {
+		return Variable{}, err
+	}
+	kek, err := Load(dir, KEK)
+	if err != nil {
+		return Variable{}, err
+	}
+	attributes := timeBasedWritten | appendWrite
+	value, err := authenticated(kek, DB, imageSecurity, attributes, signatureList(owner, der), now)
+	if err != nil {
+		return Variable{}, err
+	}
+	return Variable{Name: DB, Vendor: imageSecurity, Value: append(binary.LittleEndian.AppendUint32(nil, attributes), value...)}, nil
+}
+
+// Trust adds the certificate (DER) to the database of firmware that has the keys
+// in dir, so that what it signed starts too: a distribution's installer image.
+// It says whether it added it; a certificate there already is left.
+func Trust(dir string, der []byte) (bool, error) {
+	if ok, err := Trusted(der); err != nil || ok {
+		return false, err
+	}
+	v, err := TrustAppend(dir, der, time.Now())
+	if err != nil {
+		return false, err
+	}
+	if err = writeVariable(filepath.Join(Efivars, v.Name+"-"+v.Vendor.String()), v.Value); err != nil {
+		return false, fmt.Errorf("the firmware did not take the certificate: %w", err)
+	}
+	return Trusted(der)
 }
 
 // writeVariable writes a variable in one write, as efivarfs wants, after lifting

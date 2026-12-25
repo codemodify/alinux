@@ -184,12 +184,23 @@ func TestSignPE(t *testing.T) {
 func TestEnrollment(t *testing.T) {
 	dir := keys(t)
 	now := time.Date(2026, 12, 19, 3, 4, 5, 0, time.UTC)
-	variables, err := Enrollment(dir, now)
+	release := t.TempDir()
+	if err := MakeReleaseKey(release, "clinux release"); err != nil {
+		t.Fatal(err)
+	}
+	r, err := Load(release, DB)
+	if err != nil || r.Cert.Subject.CommonName != "clinux release" {
+		t.Fatal(err, r.Cert.Subject)
+	}
+	variables, err := Enrollment(dir, now, r.Cert.Raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !bytes.Contains(variables[0].Value, r.Cert.Raw) || bytes.Contains(variables[1].Value, r.Cert.Raw) {
+		t.Fatal("the release certificate belongs in the database alone")
+	}
 	signers := map[string]string{DB: KEK, KEK: PK, PK: PK}
-	lists := map[string]int{DB: 6, KEK: 3, PK: 1}
+	lists := map[string]int{DB: 7, KEK: 3, PK: 1}
 	for i, name := range []string{DB, KEK, PK} {
 		v := variables[i]
 		if v.Name != name || binary.LittleEndian.Uint32(v.Value) != 0x27 {
@@ -245,5 +256,51 @@ func openssl(t *testing.T, signature, content []byte) {
 	out, err := exec.Command(path, "cms", "-verify", "-noverify", "-binary", "-inform", "DER", "-in", sig, "-content", data, "-out", os.DevNull).CombinedOutput()
 	if err != nil {
 		t.Fatalf("openssl: %v %s", err, out)
+	}
+}
+
+// TestTrust: the release certificate is added to the database with an append write
+// signed by the machine's key exchange key; one there already is left as it is.
+func TestTrust(t *testing.T) {
+	dir, release := keys(t), t.TempDir()
+	if err := MakeReleaseKey(release, "clinux release"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := Load(release, DB)
+	now := time.Date(2026, 12, 25, 1, 2, 3, 0, time.UTC)
+	v, err := TrustAppend(dir, r.Cert.Raw, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Name != DB || v.Vendor != imageSecurity || binary.LittleEndian.Uint32(v.Value) != 0x67 {
+		t.Fatalf("%s %x", v.Name, v.Value[:4])
+	}
+	b := v.Value[4:]
+	length := int(binary.LittleEndian.Uint32(b[16:]))
+	signature, data := b[40:16+length], b[16+length:]
+	if !bytes.Contains(data, r.Cert.Raw) || int(binary.LittleEndian.Uint32(data[16:])) != len(data) {
+		t.Fatal("not one signature list of the certificate")
+	}
+	var signedPart []byte
+	for _, c := range DB {
+		signedPart = binary.LittleEndian.AppendUint16(signedPart, uint16(c))
+	}
+	signedPart = append(signedPart, imageSecurity[:]...)
+	signedPart = binary.LittleEndian.AppendUint32(signedPart, 0x67)
+	signedPart = append(signedPart, b[:16]...)
+	signedPart = append(signedPart, data...)
+	kek, _ := Load(dir, KEK)
+	verify(t, signature, kek, signedPart)
+
+	Efivars = t.TempDir()
+	defer func() { Efivars = "/sys/firmware/efi/efivars" }()
+	db := filepath.Join(Efivars, DB+"-"+imageSecurity.String())
+	os.WriteFile(db, append([]byte{0x27, 0, 0, 0}, signatureList(GUID{}, kek.Cert.Raw)...), 0o644)
+	if ok, err := Trusted(r.Cert.Raw); err != nil || ok {
+		t.Fatal("trusted before", ok, err)
+	}
+	os.WriteFile(db, append([]byte{0x27, 0, 0, 0}, data...), 0o644)
+	if added, err := Trust(dir, r.Cert.Raw); err != nil || added {
+		t.Fatal("added one that is there", added, err)
 	}
 }

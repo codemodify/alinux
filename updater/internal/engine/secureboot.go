@@ -31,12 +31,19 @@ const (
 var loaderFiles = []string{"EFI/systemd/systemd-bootx64.efi", "EFI/BOOT/BOOTX64.EFI"}
 
 const secureBootUsage = `Usage: system-update secure-boot [status [--json]|enroll]
+       system-update secure-boot release-key DIR NAME | sign DIR FILE...
 
   status   Whether this machine has keys of its own, whether its firmware
            knows them, and whether it enforces Secure Boot
   enroll   Give the firmware this machine's keys, with Microsoft's, so that it
            starts only what they signed. The firmware must be in setup mode:
-           clear its Secure Boot keys in its own settings first.`
+           clear its Secure Boot keys in its own settings first.
+
+  For building an installer image, as any user:
+  release-key  Make a release key named NAME in DIR, unless it is there,
+               and print its certificate, for the definition's
+               source.secure_boot
+  sign         Sign EFI programs in place with the key in DIR`
 
 // makeSecureBootKeys makes the keys in dir, unless they are there.
 func makeSecureBootKeys(dir string) error { return secureboot.MakeKeys(dir) }
@@ -84,6 +91,9 @@ type secureBootStatus struct {
 	SetupMode bool `json:"setup_mode"`
 	Enforced  bool `json:"enforced"`
 	Signed    bool `json:"signed"` // the running system has a signed kernel image
+	// Release: the firmware's database holds the certificate of the distribution's
+	// installer images.
+	Release bool `json:"release"`
 }
 
 func readSecureBootStatus() (secureBootStatus, error) {
@@ -95,6 +105,11 @@ func readSecureBootStatus() (secureBootStatus, error) {
 	}
 	if s.Enforced, err = efiVariable("SecureBoot"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return s, err
+	}
+	if d, err := readDistro("/" + distroFile); err == nil {
+		if der := d.releaseCertificate(); der != nil {
+			s.Release, _ = secureboot.Trusted(der)
+		}
 	}
 	core, err := os.ReadFile("/usr/lib/system-update/core-id")
 	if err == nil {
@@ -111,6 +126,19 @@ func secureBootCommand(args []string) error {
 		fmt.Println(secureBootUsage)
 		return nil
 	}
+	switch {
+	case args[0] == "release-key" && len(args) == 3:
+		if err := secureboot.MakeReleaseKey(args[1], args[2]); err != nil {
+			return err
+		}
+		cert, err := secureboot.Certificate(args[1], secureboot.DB)
+		if err == nil {
+			_, err = os.Stdout.Write(cert)
+		}
+		return err
+	case args[0] == "sign" && len(args) >= 3:
+		return signEFI(args[1], args[2:]...)
+	}
 	if err := rootOnly(); err != nil {
 		return err
 	}
@@ -123,7 +151,7 @@ func secureBootCommand(args []string) error {
 		if len(args) == 2 {
 			return json.NewEncoder(os.Stdout).Encode(s)
 		}
-		fmt.Printf("Keys of its own: %t\nRunning a signed system: %t\nFirmware in setup mode: %t\nSecure Boot enforced: %t\n", s.Keys, s.Signed, s.SetupMode, s.Enforced)
+		fmt.Printf("Keys of its own: %t\nRunning a signed system: %t\nFirmware in setup mode: %t\nSecure Boot enforced: %t\nStarts the signed installer images: %t\n", s.Keys, s.Signed, s.SetupMode, s.Enforced, s.Release)
 		return nil
 	case "enroll":
 		return enrollSecureBoot()
@@ -153,7 +181,46 @@ func enrollSecureBoot() error {
 	if !s.Signed {
 		return errors.New("this machine has keys now; the next update builds a signed system, then run this again")
 	}
-	return secureboot.Enroll(secureBootKeys)
+	distro, err := readDistro("/" + distroFile)
+	if err != nil {
+		return err
+	}
+	return secureboot.Enroll(secureBootKeys, releaseCertificates(distro)...)
+}
+
+// releaseCertificates are the certificates enrolled beside the machine's own: the
+// one that signs the distribution's installer images, if it has one.
+func releaseCertificates(d Distro) [][]byte {
+	if der := d.releaseCertificate(); der != nil {
+		return [][]byte{der}
+	}
+	return nil
+}
+
+// trustRelease adds the distribution's release certificate to the database of
+// firmware that holds this machine's keys, so that its signed installer images
+// start here too, with Secure Boot on. Firmware without the machine's keys, or in
+// setup mode, is left as it is. A firmware that refuses is said, and the update
+// goes on.
+func trustRelease(keys string, d Distro) {
+	der := d.releaseCertificate()
+	if der == nil || !withSecureBoot(keys) || setupMode() {
+		return
+	}
+	own, err := secureboot.Load(keys, secureboot.DB)
+	if err != nil {
+		return
+	}
+	if ok, err := secureboot.Trusted(own.Cert.Raw); err != nil || !ok {
+		return
+	}
+	added, err := secureboot.Trust(keys, der)
+	switch {
+	case err != nil:
+		fmt.Println("The firmware did not take", d.Name+"'s installer certificate:", err)
+	case added:
+		fmt.Println("The firmware now also starts", d.Name+"'s signed installer images.")
+	}
 }
 
 // setupMode says whether the firmware takes new keys now.

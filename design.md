@@ -186,8 +186,12 @@ boot and command line in one file, signed with them. Firmware in setup mode is g
 keys at the end of the installation, with Microsoft's, which the firmware of most graphics
 cards needs; from the next start it runs only what this machine signed. Otherwise the
 machine starts as before, and `system-update secure-boot enroll` gives them later, once
-the firmware's own keys are cleared. The installer image is not signed: it starts with
-Secure Boot off, or in setup mode.
+the firmware's own keys are cleared. A distribution may name the certificate of its
+release key (`source.secure_boot`): installation enrolls it too, and an update adds it to
+firmware that holds the machine's keys, so its signed installer images start on its
+machines for a reinstall or a repair, with Secure Boot on (the owner, 2026-12-25). A new
+machine, with its maker's keys, still starts the image with Secure Boot off, or in setup
+mode.
 
 **Hibernation** is a switch in the settings. It reserves a file in the data part as big
 as the memory, so the saved programs are as protected as the files are. The early boot

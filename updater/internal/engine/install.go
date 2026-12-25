@@ -278,7 +278,7 @@ func install(args []string) error {
 	// Firmware in setup mode takes the keys now, and enforces Secure Boot from the
 	// next start. Otherwise the machine starts as before, ready for later.
 	if setupMode() {
-		if err = secureboot.Enroll(keys); err != nil {
+		if err = secureboot.Enroll(keys, releaseCertificates(distro)...); err != nil {
 			return fmt.Errorf("the firmware did not take the Secure Boot keys: %w", err)
 		}
 		fmt.Println("Secure Boot is on: the firmware starts only what this machine signed.")

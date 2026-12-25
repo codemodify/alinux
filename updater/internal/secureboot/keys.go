@@ -62,41 +62,63 @@ func MakeKeys(dir string) error {
 		}
 	}
 	for _, name := range []string{PK, KEK, DB} {
-		if _, err := os.Stat(keyFile(dir, name)); err == nil {
-			continue
-		}
-		// RSA 2048: the size that all firmware verifies.
-		key, err := rsa.GenerateKey(rand.Reader, 2048)
-		if err != nil {
+		if err := makeKey(dir, name, name+" of this machine"); err != nil {
 			return err
 		}
-		serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
-		if err != nil {
-			return err
-		}
-		subject := pkix.Name{CommonName: name + " of this machine"}
-		id := sha256.Sum256(x509.MarshalPKCS1PublicKey(&key.PublicKey))
-		template := &x509.Certificate{SerialNumber: serial, Subject: subject, Issuer: subject,
-			NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(30, 0, 0),
-			SubjectKeyId: id[:20], KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
-		der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
-		if err != nil {
-			return err
-		}
-		if err = os.MkdirAll(filepath.Dir(keyFile(dir, name)), 0o700); err != nil {
-			return err
-		}
-		private, err := x509.MarshalPKCS8PrivateKey(key)
-		if err != nil {
-			return err
-		}
-		if err = writeFile(certFile(dir, name), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
-			return err
-		}
-		// The key last: it says the pair is whole.
-		if err = writeFile(keyFile(dir, name), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0o600); err != nil {
-			return err
-		}
+	}
+	return nil
+}
+
+// MakeReleaseKey makes a distribution's release key in dir, unless it is there: a
+// database key alone, named commonName, that signs the installer image. Machines
+// add its certificate to their firmware's database beside their own (Trust), so
+// that its signed images start on them.
+func MakeReleaseKey(dir, commonName string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return makeKey(dir, DB, commonName)
+}
+
+// Certificate is the certificate of one of the keys in dir, in PEM.
+func Certificate(dir, name string) ([]byte, error) { return os.ReadFile(certFile(dir, name)) }
+
+// makeKey makes one key and its certificate in dir, unless the key is there.
+func makeKey(dir, name, commonName string) error {
+	if _, err := os.Stat(keyFile(dir, name)); err == nil {
+		return nil
+	}
+	// RSA 2048: the size that all firmware verifies.
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		return err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 127))
+	if err != nil {
+		return err
+	}
+	subject := pkix.Name{CommonName: commonName}
+	id := sha256.Sum256(x509.MarshalPKCS1PublicKey(&key.PublicKey))
+	template := &x509.Certificate{SerialNumber: serial, Subject: subject, Issuer: subject,
+		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(30, 0, 0),
+		SubjectKeyId: id[:20], KeyUsage: x509.KeyUsageDigitalSignature, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Dir(keyFile(dir, name)), 0o700); err != nil {
+		return err
+	}
+	private, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return err
+	}
+	if err = writeFile(certFile(dir, name), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600); err != nil {
+		return err
+	}
+	// The key last: it says the pair is whole.
+	if err = writeFile(keyFile(dir, name), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}), 0o600); err != nil {
+		return err
 	}
 	return nil
 }

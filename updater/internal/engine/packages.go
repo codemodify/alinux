@@ -501,6 +501,9 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = buildBoot(stage, filepath.Join(work, "boot"), secureBootKeys, d); err != nil {
 		return err
 	}
+	if distro, err := readDistro(filepath.Join(stage, distroFile)); err == nil {
+		trustRelease(secureBootKeys, distro)
+	}
 	if err = bootPublicationSpace(filepath.Join(work, "boot/system", d.Core)); err != nil {
 		return err
 	}

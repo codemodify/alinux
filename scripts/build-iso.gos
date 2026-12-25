@@ -8,6 +8,8 @@
 // Tests use it to install an older system and then update it. --version is the version
 // of alinux's packages, see scripts/build-packages.gos. --distro makes the image of a
 // spinoff, see scripts/build-packages.gos. Output: build/out, or ALINUX_BUILD/out.
+// ALINUX_SECURE_BOOT_KEY names a release key (system-update secure-boot release-key)
+// that signs the image's boot loader and kernels, for Secure Boot.
 
 package main
 
@@ -25,6 +27,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -172,6 +175,11 @@ func build(args []string) error {
 		if err := readOnlySeed(image, buildDir); err != nil {
 			return err
 		}
+		if key := os.Getenv("ALINUX_SECURE_BOOT_KEY"); key != "" {
+			if err := signMedia(image, buildDir, root, key); err != nil {
+				return err
+			}
+		}
 	}
 	return run("ls", "-lh", out)
 }
@@ -183,9 +191,75 @@ func build(args []string) error {
 // opens nothing more: "Error opening root path: Write protected", and the machine
 // is back in its firmware. A CD says it is read-only, so it started either way.
 func readOnlySeed(image, buildDir string) error {
-	out, err := output("sfdisk", "--json", image)
+	at, err := espAt(image)
 	if err != nil {
 		return err
+	}
+	seed := filepath.Join(buildDir, "random-seed")
+	if err := os.WriteFile(seed, make([]byte, 32), 0o644); err != nil {
+		return err
+	}
+	defer os.Remove(seed)
+	if err := run("mcopy", "-o", "-i", at, seed, "::/loader/random-seed"); err != nil {
+		return err
+	}
+	return run("mattrib", "-i", at, "+r", "::/loader/random-seed")
+}
+
+// signMedia signs the boot loader and the kernels on the image's EFI part with the
+// release key in key (ALINUX_SECURE_BOOT_KEY), so that the image starts with Secure
+// Boot on where the firmware's database holds its certificate: machines installed
+// from it add it (source.secure_boot in the definition; the owner, 2026-12-25).
+// The initramfs is not signed, as no initramfs on an image is: SHA256SUMS, signed,
+// covers the whole image.
+func signMedia(image, buildDir, root, key string) error {
+	at, err := espAt(image)
+	if err != nil {
+		return err
+	}
+	entries, err := output("mtype", "-i", at, "::/loader/entries/*.conf")
+	if err != nil {
+		return err
+	}
+	files := []string{"/EFI/BOOT/BOOTx64.EFI"}
+	for _, line := range strings.Split(string(entries), "\n") {
+		if f := strings.Fields(line); len(f) == 2 && f[0] == "linux" && !slices.Contains(files, f[1]) {
+			files = append(files, f[1])
+		}
+	}
+	work, err := os.MkdirTemp(buildDir, "sign.")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	var local []string
+	for i, f := range files {
+		l := filepath.Join(work, fmt.Sprint(i))
+		if err := run("mcopy", "-n", "-i", at, "::"+f, l); err != nil {
+			return err
+		}
+		local = append(local, l)
+	}
+	c := exec.Command("go", append([]string{"run", "./cmd/system-update", "secure-boot", "sign", key}, local...)...)
+	c.Dir, c.Stdout, c.Stderr = filepath.Join(root, "updater"), os.Stdout, os.Stderr
+	c.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("signing the image's boot programs: %w", err)
+	}
+	for i, f := range files {
+		if err := run("mcopy", "-o", "-i", at, local[i], "::"+f); err != nil {
+			return err
+		}
+	}
+	fmt.Println("signed for Secure Boot:", strings.Join(files, " "))
+	return nil
+}
+
+// espAt is the image's EFI part as mtools names it: the image, @@, its offset.
+func espAt(image string) (string, error) {
+	out, err := output("sfdisk", "--json", image)
+	if err != nil {
+		return "", err
 	}
 	var table struct {
 		PartitionTable struct {
@@ -197,7 +271,7 @@ func readOnlySeed(image, buildDir string) error {
 		} `json:"partitiontable"`
 	}
 	if err := json.Unmarshal(out, &table); err != nil {
-		return fmt.Errorf("%s: partitions: %w", image, err)
+		return "", fmt.Errorf("%s: partitions: %w", image, err)
 	}
 	const esp = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 	t := table.PartitionTable
@@ -209,18 +283,9 @@ func readOnlySeed(image, buildDir string) error {
 		if size == 0 {
 			size = 512
 		}
-		seed := filepath.Join(buildDir, "random-seed")
-		if err := os.WriteFile(seed, make([]byte, 32), 0o644); err != nil {
-			return err
-		}
-		defer os.Remove(seed)
-		at := fmt.Sprintf("%s@@%d", image, p.Start*size)
-		if err := run("mcopy", "-o", "-i", at, seed, "::/loader/random-seed"); err != nil {
-			return err
-		}
-		return run("mattrib", "-i", at, "+r", "::/loader/random-seed")
+		return fmt.Sprintf("%s@@%d", image, p.Start*size), nil
 	}
-	return fmt.Errorf("%s: no EFI part", image)
+	return "", fmt.Errorf("%s: no EFI part", image)
 }
 
 // A spinoff's definition, as build-packages.gos checked it.
