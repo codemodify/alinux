@@ -374,6 +374,12 @@ func health() error {
 }
 
 func markBootHealthy(id string) error {
+	// A machine whose firmware holds its keys trusts the distribution's installer
+	// images too: here, at each healthy start, as an update is made by the system
+	// before it, whose updater may not know the certificate yet.
+	if d, err := readDistro("/" + distroFile); err == nil {
+		trustRelease(secureBootKeys, d)
+	}
 	if err := durableWrite("/run/system-update/healthy", []byte(id+"\n"), 0600); err != nil {
 		return err
 	}
