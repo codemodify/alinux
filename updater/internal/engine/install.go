@@ -199,9 +199,6 @@ func install(args []string) error {
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", *user); err != nil {
 		return err
 	}
-	if err = lingerWithTerminal(root, *user); err != nil {
-		return err
-	}
 	hash, err := hashPassword(root, filepath.Join(runtime, "etc"), *user, password)
 	if err != nil {
 		return fmt.Errorf("setting initial password failed: %w", err)
@@ -331,18 +328,4 @@ func hashPassword(root, scratch, user, password string) (string, error) {
 		return "", errors.New("the password tool did not store a password")
 	}
 	return fields[1], nil
-}
-
-// terminalDaemon keeps a person's Terminal sessions, past logout while they linger.
-const terminalDaemon = "usr/bin/terminald"
-
-// lingerWithTerminal lets the first user's services run past logout on a system with
-// the Terminal's daemon, so that their Terminal sessions are there at the next login
-// (the owner, 2026-12-25). It is the file logind reads at start, as
-// `loginctl enable-linger` makes it; Settings' Users turns it off.
-func lingerWithTerminal(root, user string) error {
-	if !exists(filepath.Join(root, terminalDaemon)) {
-		return nil
-	}
-	return durableWrite(filepath.Join(root, "var/lib/systemd/linger", user), nil, 0644)
 }

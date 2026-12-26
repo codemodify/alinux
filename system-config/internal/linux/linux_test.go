@@ -158,10 +158,9 @@ func TestUsers(t *testing.T) {
 	}
 }
 
-// A user's programs may keep running after logout (lingering); where the Terminal keeps
-// sessions, a new user's do unless the switch says otherwise.
+// A user's programs may keep running after logout (lingering): only when asked for.
 func TestUsersLinger(t *testing.T) {
-	h, calls := host(t, map[string]string{terminalDaemon: "", lingerFolder + "ann": "",
+	h, calls := host(t, map[string]string{"usr/bin/terminald": "", lingerFolder + "ann": "",
 		"etc/passwd": "ann:x:1000:1000::/home/ann:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/bash\n",
 		"etc/group":  "wheel:x:998:ann\n", "etc/shadow": "ann:$y$abc:1::::::\nbob:$y$abc:1::::::\n"}, nil)
 	p := users{h}
@@ -170,13 +169,13 @@ func TestUsersLinger(t *testing.T) {
 		t.Fatal(r)
 	}
 	for _, r := range []Request{{Section: "users", Key: "bob", Values: Values{"linger": On}}, {Section: "users", Key: "ann", Values: Values{"linger": Off}},
-		{Section: "users", Action: "add", Values: Values{"name": "eve"}}, {Section: "users", Action: "add", Values: Values{"name": "dan", "linger": Off}}} {
+		{Section: "users", Action: "add", Values: Values{"name": "eve"}}, {Section: "users", Action: "add", Values: Values{"name": "dan", "linger": On}}} {
 		if err := apply(t, p, r); err != nil {
 			t.Fatal(r, err)
 		}
 	}
 	want := []string{"loginctl enable-linger bob", "loginctl disable-linger ann",
-		"useradd --create-home --shell /bin/bash --comment  eve", "loginctl enable-linger eve", "useradd --create-home --shell /bin/bash --comment  dan"}
+		"useradd --create-home --shell /bin/bash --comment  eve", "useradd --create-home --shell /bin/bash --comment  dan", "loginctl enable-linger dan"}
 	if !slices.Equal(*calls, want) {
 		t.Errorf("%q", *calls)
 	}

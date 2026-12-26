@@ -23,16 +23,13 @@ func (users) About() Area {
 var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 
 // lingerField: the user's services run past logout, and from the machine's start (systemd's
-// lingering). The Terminal's sessions are among them: with it they are there at the next
-// login (the owner, 2026-12-25).
+// lingering). Off unless asked for: logout stops everything, as people expect (the owner,
+// 2026-12-26).
 var lingerField = Field{ID: "linger", Title: "Programs keep running after logout", Kind: Switch,
-	Help: "Their background services and Terminal sessions go on after they log out, and start with the machine. On for a new user where the Terminal keeps sessions"}
+	Help: "Off: logging out stops everything the user started. On: their own background services keep running after they log out, and start with the machine. Programs meant to run for everyone belong in system services instead"}
 
 // lingerFolder holds a file for each user who lingers, as logind reads it.
 const lingerFolder = "var/lib/systemd/linger/"
-
-// terminalDaemon keeps the Terminal's sessions: where it is installed, a new user lingers.
-const terminalDaemon = "usr/bin/terminald"
 
 var passwordField = Field{ID: "password", Title: "Password", Kind: Secret,
 	Help: "Without one, the user can not log in until an administrator sets it"}
@@ -205,7 +202,7 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 				return nil, err
 			}
 		}
-		if c.Values["linger"] == On || c.Values["linger"] == "" && p.h.exists(terminalDaemon) {
+		if c.Values["linger"] == On {
 			if err := run("loginctl", "enable-linger", name); err != nil {
 				_ = run("userdel", "--remove", name)
 				return nil, err

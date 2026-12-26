@@ -116,9 +116,6 @@ func installSimple(distro Distro, diskPath, user, password string, machine machi
 	if err = sandbox(root, "/usr/bin/useradd", "--create-home", "--groups", "wheel", "--shell", "/bin/bash", user); err != nil {
 		return err
 	}
-	if err = lingerWithTerminal(root, user); err != nil {
-		return err
-	}
 	c := sandboxCommand(context.Background(), root, "/usr/bin/chpasswd")
 	c.Stdin, c.Stderr = strings.NewReader(user+":"+password+"\n"), os.Stderr
 	if err = c.Run(); err != nil {
