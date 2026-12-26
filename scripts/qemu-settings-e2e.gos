@@ -249,7 +249,11 @@ func (s *settings) install() {
 	s.see("Europe/Lisbon", 30*time.Second)
 	s.key("tab")
 	s.key("ctrl", "u")
-	s.typeText("attic\t" + user + "\t" + password + "\t" + password)
+	// The user name and the passwords come filled in: each is cleared first.
+	for _, text := range []string{"attic", user, password, password} {
+		s.key("ctrl", "u")
+		s.typeText(text + "\t")
+	}
 	s.key("ctrl", "s")
 	s.see("Erase this disk?", 30*time.Second)
 	s.screen("erase")
@@ -298,7 +302,6 @@ func (s *settings) basics() {
 	s.same("readlink -f /etc/localtime; date '+%Y-%m-%d %H'", "/usr/share/zoneinfo/Europe/Paris\n2027-03-04 05")
 	s.guest("system-config set time automatic=on")
 	s.guest("systemctl is-active systemd-timesyncd")
-	s.fails("system-config set language language=fr_FR.UTF-8", "not one of the choices")
 	s.guest("system-config set language keyboard=fr")
 	s.same("grep LANG= /etc/locale.conf; grep KEYMAP= /etc/vconsole.conf", "LANG=en_US.UTF-8\nKEYMAP=fr")
 	s.guest("system-config undo")

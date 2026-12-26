@@ -653,9 +653,16 @@ func (v *VM) Keys(names ...string) error {
 }
 
 // keyNames are the keys of characters that are not their own name.
-var keyNames = map[rune]string{' ': "spc", '-': "minus", '=': "equal", '/': "slash", '.': "dot", '\n': "ret", '\t': "tab"}
+var keyNames = map[rune]string{' ': "spc", '-': "minus", '=': "equal", '/': "slash", '.': "dot", '\n': "ret", '\t': "tab",
+	',': "comma", ';': "semicolon", '\'': "apostrophe", '`': "grave_accent", '[': "bracket_left", ']': "bracket_right", '\\': "backslash"}
 
-// Type types text on the machine's keyboard: letters, digits and keyNames' characters.
+// shifted are the characters typed with Shift on a US keyboard, by the key's name.
+var shifted = map[rune]string{'!': "1", '@': "2", '#': "3", '$': "4", '%': "5", '^': "6", '&': "7", '*': "8", '(': "9", ')': "0",
+	'_': "minus", '+': "equal", '?': "slash", '>': "dot", '<': "comma", ':': "semicolon", '"': "apostrophe", '~': "grave_accent",
+	'{': "bracket_left", '}': "bracket_right", '|': "backslash"}
+
+// Type types text on the machine's keyboard, laid out as a US one: letters, digits,
+// keyNames' characters and shifted ones.
 func (v *VM) Type(text string) error {
 	for _, c := range text {
 		var err error
@@ -664,6 +671,8 @@ func (v *VM) Type(text string) error {
 			err = v.Keys("shift", string(unicode.ToLower(c)))
 		case keyNames[c] != "":
 			err = v.Keys(keyNames[c])
+		case shifted[c] != "":
+			err = v.Keys("shift", shifted[c])
 		default:
 			err = v.Keys(string(c))
 		}
