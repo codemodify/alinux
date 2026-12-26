@@ -177,7 +177,13 @@ func run(name string, args ...string) error {
 }
 
 // Start starts the machine, from its image when fromImage, else from its disk.
-func (v *VM) Start(fromImage bool) error {
+func (v *VM) Start(fromImage bool) error { return v.start(fromImage, false) }
+
+// StartImage starts the machine from the installer image even when its disk holds a
+// system: the image comes before the disk, for work on a disk nothing has mounted.
+func (v *VM) StartImage() error { return v.start(true, true) }
+
+func (v *VM) start(fromImage, imageFirst bool) error {
 	c, err := v.Config()
 	if err != nil {
 		return err
@@ -212,7 +218,7 @@ func (v *VM) Start(fromImage bool) error {
 		"-drive", "if=pflash,format=raw,readonly=on,file=" + c.Firmware,
 		"-drive", "if=pflash,format=raw,file=" + v.path("OVMF_VARS.fd"),
 		"-drive", "if=none,id=disk0,format=qcow2,cache=writeback,file=" + disk,
-		"-device", "virtio-blk-pci,drive=disk0,bootindex=1",
+		"-device", "virtio-blk-pci,drive=disk0,bootindex=" + map[bool]string{false: "1", true: "2"}[imageFirst],
 		"-device", or(c.Video, "virtio-vga"), "-display", or(c.Display, "none"), "-device", "virtio-serial-pci",
 		"-chardev", "socket,path=" + c.QGA + ",server=on,wait=off,id=qga0",
 		"-device", "virtserialport,chardev=qga0,name=org.qemu.guest_agent.0",
@@ -229,7 +235,7 @@ func (v *VM) Start(fromImage bool) error {
 	// system is installed the restart the installer asks for starts it.
 	if fromImage {
 		args = append(args, "-drive", "if=none,id=cd0,media=cdrom,readonly=on,file="+c.ISO,
-			"-device", "ide-cd,drive=cd0,bootindex=2")
+			"-device", "ide-cd,drive=cd0,bootindex="+map[bool]string{false: "2", true: "1"}[imageFirst])
 	}
 	if err := writeJSON(v.path("qemu-command.json"), append([]string{"qemu-system-x86_64"}, args...)); err != nil {
 		return err
