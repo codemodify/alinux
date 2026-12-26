@@ -531,6 +531,10 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 		if err = os.MkdirAll(filepath.Join(varPath, p), 0755); err != nil {
 			return err
 		}
+		// A machine installed before a shared folder was added has none yet.
+		if err = os.MkdirAll(filepath.Join(Data, "state/shared/var", p), 0755); err != nil {
+			return err
+		}
 	}
 	// The machine's accounts are on data now. The slot is never encrypted.
 	if err = removeCredentials(stage); err != nil {

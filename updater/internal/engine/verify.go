@@ -119,7 +119,7 @@ func verifyContainer(s Store, i Installation, d *Deployment, work string) (resul
 		"--bind=" + filepath.Join(data, "srv") + ":/srv",
 		"--bind=" + talk + ":/run/system-verify",
 		"--bind-ro=" + units + ":/run/systemd/system"}
-	for _, shared := range []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log"} {
+	for _, shared := range sharedVarPaths {
 		args = append(args, "--bind="+filepath.Join(state, "shared/var", shared)+":/var/"+shared)
 	}
 	log, err := os.OpenFile(filepath.Join(dir, "container.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
@@ -219,7 +219,7 @@ func fixtureDataSize(d Deployment) (int64, error) {
 
 func fixtureState(s Store, d Deployment, data string) error {
 	state := filepath.Join(data, "state")
-	for _, p := range []string{"etc-overrides", "etc-work", "shared/var/lib/iwd", "shared/var/lib/bluetooth", "shared/var/lib/systemd/rfkill", "shared/var/lib/system-config", "shared/var/log", "cores/" + d.StateOrCore() + "/var"} {
+	for _, p := range []string{"etc-overrides", "etc-work", "shared/var/lib/iwd", "shared/var/lib/bluetooth", "shared/var/lib/systemd/rfkill", "shared/var/lib/system-config", "shared/var/lib/systemd/linger", "shared/var/log", "cores/" + d.StateOrCore() + "/var"} {
 		if err := os.MkdirAll(filepath.Join(state, p), 0755); err != nil {
 			return err
 		}
@@ -240,7 +240,7 @@ func fixtureState(s Store, d Deployment, data string) error {
 	}
 	varSrc := filepath.Join(Data, "state/cores", d.StateOrCore(), "var")
 	varDst := filepath.Join(state, "cores", d.StateOrCore(), "var")
-	if err = run("rsync", "-aHAX", "--numeric-ids", "--exclude=/cache/", "--exclude=/log/", "--exclude=/tmp/", "--exclude=/lib/iwd/", "--exclude=/lib/bluetooth/", "--exclude=/lib/systemd/rfkill/", "--exclude=/lib/system-config/", varSrc+"/", varDst+"/"); err != nil {
+	if err = run("rsync", "-aHAX", "--numeric-ids", "--exclude=/cache/", "--exclude=/log/", "--exclude=/tmp/", "--exclude=/lib/iwd/", "--exclude=/lib/bluetooth/", "--exclude=/lib/systemd/rfkill/", "--exclude=/lib/system-config/", "--exclude=/lib/systemd/linger/", varSrc+"/", varDst+"/"); err != nil {
 		return err
 	}
 	if err = copyTree(filepath.Join(Data, "state/cores", d.StateOrCore(), "accounts"), filepath.Join(state, "cores", d.StateOrCore(), "accounts")); err != nil {
@@ -249,7 +249,7 @@ func fixtureState(s Store, d Deployment, data string) error {
 	if err = copyTree(filepath.Join(Data, "state/cores", d.StateOrCore(), "account-additions"), filepath.Join(state, "cores", d.StateOrCore(), "account-additions")); err != nil {
 		return err
 	}
-	for _, p := range []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log", "cache", "tmp"} {
+	for _, p := range append(sharedVarPaths, "cache", "tmp") {
 		if err = os.MkdirAll(filepath.Join(varDst, p), 0755); err != nil {
 			return err
 		}

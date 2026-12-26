@@ -33,7 +33,7 @@ these checks do not reserve capacity against concurrent writers.
 - `/system-data/state/cores/<state-generation>/var` is private version-sensitive
   state, including pacman's database; the `cores` directory name is historical.
 - Shared state explicitly includes `/home`, `/srv`, iwd credentials, Bluetooth pairings,
-  rfkill settings and logs. They are not rolled back with a software generation.
+  rfkill settings, who lingers (whose services run past logout) and logs. They are not rolled back with a software generation.
 - A boot entry selects one complete system and its state generation. The initramfs
   mounts persistent state before starting PID 1.
 

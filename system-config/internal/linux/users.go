@@ -22,6 +22,18 @@ func (users) About() Area {
 
 var validUser = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,30}$`)
 
+// lingerField: the user's services run past logout, and from the machine's start (systemd's
+// lingering). The Terminal's sessions are among them: with it they are there at the next
+// login (the owner, 2026-12-25).
+var lingerField = Field{ID: "linger", Title: "Programs keep running after logout", Kind: Switch,
+	Help: "Their background services and Terminal sessions go on after they log out, and start with the machine. On for a new user where the Terminal keeps sessions"}
+
+// lingerFolder holds a file for each user who lingers, as logind reads it.
+const lingerFolder = "var/lib/systemd/linger/"
+
+// terminalDaemon keeps the Terminal's sessions: where it is installed, a new user lingers.
+const terminalDaemon = "usr/bin/terminald"
+
 var passwordField = Field{ID: "password", Title: "Password", Kind: Secret,
 	Help: "Without one, the user can not log in until an administrator sets it"}
 
@@ -43,10 +55,11 @@ func (p users) Read(context.Context) ([]Section, error) {
 		{ID: "admin", Title: "Administrator", Help: "May change the machine's settings and use sudo, from the next login", Kind: Switch},
 		{ID: "login", Title: "Can log in", Kind: Switch, ReadOnly: true},
 		{ID: "shell", Title: "Shell", Help: "What a terminal starts with, from the next login", Kind: Choice, Required: true, Options: p.shells()},
+		lingerField,
 	}, Actions: []Action{{ID: "add", Title: "Add a user", Fields: []Field{
 		{ID: "name", Title: "User name", Help: "Lowercase letters, digits, _ and -", Kind: Text, Required: true},
 		{ID: "full_name", Title: "Full name", Kind: Text},
-		{ID: "admin", Title: "Administrator", Kind: Switch}, passwordField}}}}
+		{ID: "admin", Title: "Administrator", Kind: Switch}, passwordField, lingerField}}}}
 	for _, line := range strings.Split(p.h.read("etc/passwd"), "\n") {
 		f := strings.Split(line, ":")
 		if len(f) != 7 {
@@ -64,7 +77,8 @@ func (p users) Read(context.Context) ([]Section, error) {
 		password := passwordField
 		password.Required, password.Help = true, ""
 		s.Records = append(s.Records, Record{Key: f[0], Title: f[0],
-			Values: Values{"full_name": full, "admin": SwitchValue(slices.Contains(administrators, f[0])), "login": SwitchValue(ready[f[0]]), "shell": shell},
+			Values: Values{"full_name": full, "admin": SwitchValue(slices.Contains(administrators, f[0])), "login": SwitchValue(ready[f[0]]), "shell": shell,
+				"linger": SwitchValue(p.h.exists(lingerFolder + f[0]))},
 			Actions: []Action{
 				{ID: "password", Title: "Set the password", Fields: []Field{password}},
 				{ID: "remove", Title: "Remove", Confirm: "Remove the user " + f[0] + "? This can not be undone.", Fields: []Field{
@@ -191,6 +205,12 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 				return nil, err
 			}
 		}
+		if c.Values["linger"] == On || c.Values["linger"] == "" && p.h.exists(terminalDaemon) {
+			if err := run("loginctl", "enable-linger", name); err != nil {
+				_ = run("userdel", "--remove", name)
+				return nil, err
+			}
+		}
 		return undo, nil
 	case "password":
 		return nil, password(c.Key)
@@ -214,6 +234,15 @@ func (p users) Apply(ctx context.Context, c Change) (*Request, error) {
 			shell = "/usr/bin/" + shell
 		}
 		if err := run("usermod", "--shell", shell, c.Key); err != nil {
+			return nil, err
+		}
+	}
+	if c.Changed("linger") {
+		verb := "disable-linger"
+		if c.Values["linger"] == On {
+			verb = "enable-linger"
+		}
+		if err := run("loginctl", verb, c.Key); err != nil {
 			return nil, err
 		}
 	}

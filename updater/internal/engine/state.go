@@ -25,7 +25,10 @@ const Schema = 1
 const Data = "/system-data"
 const Metadata = Data + "/update"
 
-var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "log"}
+// sharedVarPaths are kept across systems, not rolled back with one: Wi-Fi networks,
+// Bluetooth pairings, radios, system-config's state, who lingers (whose services run
+// past logout: their Terminal sessions) and the logs.
+var sharedVarPaths = []string{"lib/iwd", "lib/bluetooth", "lib/systemd/rfkill", "lib/system-config", "lib/systemd/linger", "log"}
 
 type Installation struct {
 	Schema   int               `json:"schema"`

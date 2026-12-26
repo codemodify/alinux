@@ -81,7 +81,9 @@ system_mount_state() {
     mount --bind "${system_state}/cores/${system_state_id}/var" "${system_root}/var" || return 1
     mount --bind "${system_root}/system-data/home" "${system_root}/home" || return 1
     mount --bind "${system_root}/system-data/srv" "${system_root}/srv" || return 1
-    for system_shared in lib/iwd lib/bluetooth lib/systemd/rfkill lib/system-config log; do
+    # A machine installed before a shared folder was added has none yet: made here.
+    for system_shared in lib/iwd lib/bluetooth lib/systemd/rfkill lib/system-config lib/systemd/linger log; do
+        mkdir -p "${system_state}/shared/var/${system_shared}" "${system_root}/var/${system_shared}" || return 1
         mount --bind "${system_state}/shared/var/${system_shared}" "${system_root}/var/${system_shared}" || return 1
     done
     # These directories are owned by the immutable root. Runtime content is tmpfs.
