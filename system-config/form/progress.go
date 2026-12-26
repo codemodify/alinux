@@ -62,53 +62,7 @@ func (l *Log) take(text string) []string {
 	l.rest = lines[len(lines)-1]
 	lines = lines[:len(lines)-1]
 	for i, line := range lines {
-		lines[i] = shown(line)
+		lines[i] = widgets.TerminalLine(line) // R925
 	}
 	return lines
-}
-
-// shown is a line as a terminal shows it, for programs that draw progress (mkfs, for
-// one) by stepping back over what they wrote, which a log would show as ^H: a
-// backspace steps back one character, a carriage return goes back to the line's
-// start, and what comes after writes over what was there. Colour codes (ESC [ ...
-// letter) and other control characters are left out.
-func shown(line string) string {
-	var screen []rune
-	at := 0
-	text := []rune(line)
-	for i := 0; i < len(text); i++ {
-		r := text[i]
-		switch {
-		case r == 0x1b && i+1 < len(text) && text[i+1] == '[':
-			for i += 2; i < len(text) && (text[i] < '@' || text[i] > '~'); i++ {
-			}
-		case r == '\b':
-			if at > 0 {
-				at--
-			}
-		case r == '\r':
-			at = 0
-		case r == '\t':
-			for {
-				put(&screen, at, ' ')
-				at++
-				if at%8 == 0 {
-					break
-				}
-			}
-		case r < ' ' || r == 0x7f:
-		default:
-			put(&screen, at, r)
-			at++
-		}
-	}
-	return strings.TrimRight(string(screen), " ")
-}
-
-func put(screen *[]rune, at int, r rune) {
-	if at < len(*screen) {
-		(*screen)[at] = r
-		return
-	}
-	*screen = append(*screen, r)
 }
