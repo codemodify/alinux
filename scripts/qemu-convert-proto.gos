@@ -12,7 +12,7 @@
 //	scripts/qemu-convert-proto.gos --iso build/out/alinux-*.iso --evacuate BIN --out build/convert
 //	    [--cut SECONDS]
 //
-// --evacuate is the evacuate program (a static Linux build). --cut kills the machine that
+// --evacuate is the evacuate program (tests/convert/evacuate, built with CGO_ENABLED=0). --cut kills the machine that
 // many seconds into the evacuation, as a power cut does, then checks and goes on.
 
 package main
@@ -209,9 +209,12 @@ ls -la /boot/EFI/Linux/`, 10*time.Minute)
 		t.sums("after the power cut", "/")
 	}
 	note(t.must("chmod +x /root/evacuate; "+evac+" | tail -2", time.Hour))
-	if left := t.must(evac+" -dry | tail -1", time.Hour); !strings.HasPrefix(left, "files past the end 0,") {
-		return fmt.Errorf("still past the end: %s", left)
+	// Online, every block is moved; an inode a running program holds (a socket it
+	// listens on, a file it has open) may stay, for the offline run.
+	if left := t.must(evac+" -dry | grep '^files past the end'", time.Hour); !strings.HasPrefix(left, "files past the end 0,") {
+		return fmt.Errorf("data still past the end: %s", left)
 	}
+	note("left for the offline run: " + t.must(evac+" -dry | tail -1", time.Hour))
 	t.sums("after emptying the end", "/")
 
 	note("offline, from the installer image: shrink, partitions, /alinux-old")
@@ -223,10 +226,18 @@ exec 2>&1
 lsblk -o NAME,SIZE,FSTYPE,PARTLABEL /dev/vda
 # Nothing may have the root mounted: the installer image must be what runs.
 if findmnt -n -S /dev/vda2 >/dev/null; then echo "the root is mounted: not started from the image"; exit 1; fi
-mkdir -p /mnt/r && mount /dev/vda2 /mnt/r && rm -rf /mnt/r/.evacuate && umount /mnt/r
+mkdir -p /mnt/r && mount /dev/vda2 /mnt/r
+# What a running program held is moved now, nothing running from it: sockets and open
+# files too. The program runs from the image's memory, not from the file system it moves.
+cp /mnt/r/root/evacuate /tmp/evacuate
+/tmp/evacuate -dev /dev/vda2 -mnt /mnt/r -size %dG -offline | grep -v '^skip' | tail -3
+left=$(/tmp/evacuate -dev /dev/vda2 -mnt /mnt/r -size %dG -dry | tail -1)
+echo "$left"; case "$left" in "inodes past the end 0 "*) ;; *) echo "INODES STILL PAST THE END"; exit 1;; esac
+rm -rf /mnt/r/.evacuate && umount /mnt/r
 e2fsck -fy /dev/vda2 >/dev/null 2>&1 || [ $? -le 1 ]
 resize2fs -d 14 /dev/vda2 %dG > /tmp/resize.log 2>&1
-cat /tmp/resize.log`, keepGiB), 30*time.Minute))
+cat /tmp/resize.log
+echo "inodes resize2fs moved: $(grep -c 'Inode translate' /tmp/resize.log || true)"`, keepGiB, keepGiB, keepGiB), 30*time.Minute))
 	note(t.must(fmt.Sprintf(`set -e
 disk=/dev/vda
 start=$(sgdisk -i 2 $disk | awk '/First sector/{print $3}')
