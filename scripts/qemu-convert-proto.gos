@@ -186,6 +186,7 @@ sed 's/^HOOKS=(\(.*\))/HOOKS=(\1 rootdir)/' /etc/mkinitcpio.conf > /etc/mkinitcp
 echo "$(sed 's/ rw / rw rootdir=alinux-old /' /etc/kernel/cmdline)" > /etc/kernel/cmdline-old
 kver=$(ls /usr/lib/modules | head -1)
 mkinitcpio -c /etc/mkinitcpio-old.conf -k $kver --cmdline /etc/kernel/cmdline-old -U /boot/EFI/Linux/alinux-old.efi >/tmp/mkinitcpio-old.log 2>&1
+sync -f /boot/EFI/Linux/alinux-old.efi; sync # on disk before anything else: a power cut next must not lose the way back
 ls -la /boot/EFI/Linux/`, 10*time.Minute)
 
 	if err := t.vm.Upload(*evacuate, "/root/evacuate"); err != nil {
