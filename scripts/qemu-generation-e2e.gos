@@ -585,6 +585,9 @@ func (h *harness) cutDuring(part string, wait time.Duration, name string) {
 	_, err := h.vm.QMP("quit", nil) // the power cord, not a shutdown
 	check(err)
 	h.waitOff(time.Minute)
+	// A cut after the part ended tests something else: a scheduled update is
+	// meant to be tried on the next start.
+	require(at == part, "the power cut came too late: the state said %q, not %q", at, part)
 	fmt.Printf("alinux-generation-e2e: power cut while %q (the state said %q)\n", part, at)
 	h.saveSerial("before-cut-" + name)
 	h.startAgain()
@@ -606,7 +609,9 @@ func (h *harness) hardening(before object) {
 	h.logged([]string{"/usr/bin/system-update", "disk", "hibernation", "on"}, "hibernation-on.log", nil, 10*time.Minute)
 	bootID := strings.TrimSpace(string(h.guest([]string{"cat", "/proc/sys/kernel/random/boot_id"}, nil, time.Minute)))
 	h.guest([]string{"/bin/bash", "-c", `printf '%s' "$1" > /dev/shm/alinux-e2e-hibernated`, "e2e", h.marker}, nil, time.Minute)
-	h.guest([]string{"systemctl", "hibernate", "--no-block"}, nil, time.Minute)
+	// Hibernates a moment later: the machine must not go away while it still
+	// answers this call, which would close the agent's connection.
+	h.guest([]string{"systemd-run", "--on-active=3s", "--unit=alinux-e2e-hibernate", "systemctl", "hibernate"}, nil, time.Minute)
 	h.waitOff(5 * time.Minute)
 	h.saveSerial("before-hibernation")
 	check(h.vm.Start(false))
@@ -628,7 +633,7 @@ func (h *harness) hardening(before object) {
 	for _, cut := range []struct {
 		part string
 		wait time.Duration
-	}{{"preparing", 20 * time.Second}, {"writing inactive core", 3 * time.Second}, {"checking in a container", 10 * time.Second}} {
+	}{{"preparing", 20 * time.Second}, {"writing inactive core", 3 * time.Second}, {"checking in a container", 2 * time.Second}} {
 		name := strings.ReplaceAll(cut.part, " ", "-")
 		h.note("power-cut-while-" + name)
 		h.cutDuring(cut.part, cut.wait, name)
