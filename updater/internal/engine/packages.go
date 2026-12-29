@@ -18,6 +18,10 @@ import (
 // acquireOffline copies and verifies the signed package transaction embedded
 // in the installation ISO. It performs no repository access or name resolution.
 // Only the archives keep names are taken; nil takes all.
+// pacmanKeyring is the keyring that packages are checked against: this system's, or
+// for system-convert the installer image's, which knows the new layer's keys.
+var pacmanKeyring = "/etc/pacman.d/gnupg"
+
 func acquireOffline(work, cache, source string, keep map[string]bool) ([]string, error) {
 	var hashes map[string]string
 	if err := readJSON(filepath.Join(source, "archives.json"), &hashes); err != nil {
@@ -169,7 +173,7 @@ func acquirePackagesWithCache(work string, pkgs []string, cache string) ([]strin
 	if err = durableWrite(filepath.Join(work, "pacman.conf"), []byte(conf), 0600); err != nil {
 		return nil, err
 	}
-	baseArgs := []string{"--config", filepath.Join(work, "pacman.conf"), "--root", filepath.Join(work, "root"), "--dbpath", filepath.Join(work, "db"), "--cachedir", filepath.Join(work, "cache"), "--gpgdir", "/etc/pacman.d/gnupg", "--logfile", filepath.Join(work, "pacman.log"), "--noconfirm"}
+	baseArgs := []string{"--config", filepath.Join(work, "pacman.conf"), "--root", filepath.Join(work, "root"), "--dbpath", filepath.Join(work, "db"), "--cachedir", filepath.Join(work, "cache"), "--gpgdir", pacmanKeyring, "--logfile", filepath.Join(work, "pacman.log"), "--noconfirm"}
 	if err = syncRepositoryMetadata(append(append([]string(nil), baseArgs...), "-Sy")); err != nil {
 		return nil, fmt.Errorf("the update servers could not be reached (is the machine online?). Nothing was changed: the machine still starts the system it has.\n\nDetails: %w", err)
 	}
@@ -358,7 +362,7 @@ func assemble(root, work string, archives []string, preserveAccounts bool) error
 			return err
 		}
 	}
-	if err := copyTree("/etc/pacman.d/gnupg", filepath.Join(root, "etc/pacman.d/gnupg")); err != nil {
+	if err := copyTree(pacmanKeyring, filepath.Join(root, "etc/pacman.d/gnupg")); err != nil {
 		return err
 	}
 	if err := copyFile("/etc/pacman.d/mirrorlist", filepath.Join(root, "etc/pacman.d/mirrorlist")); err != nil {

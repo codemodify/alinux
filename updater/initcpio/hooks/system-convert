@@ -1,0 +1,15 @@
+#!/usr/bin/ash
+# Runs before any partition is mounted, and never starts a system: the machine
+# restarts into the next step, whether this one worked or not.
+run_hook() {
+    echo 'Changing the system. Do not turn the machine off.'
+    if /usr/bin/system-convert internal-offline; then
+        sleep 2
+    else
+        echo 'system-convert: this step failed; the machine restarts and tries again.'
+        sleep 15
+    fi
+    sync
+    reboot -f
+    while :; do sleep 3600; done
+}

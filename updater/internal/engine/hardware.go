@@ -95,7 +95,7 @@ func repositoryOwners(conf, db string) owners {
 		if len(names) == 0 {
 			return nil, nil, nil
 		}
-		base := []string{"--config", conf, "--dbpath", db, "--gpgdir", "/etc/pacman.d/gnupg", "--logfile", "/dev/null", "--noconfirm"}
+		base := []string{"--config", conf, "--dbpath", db, "--gpgdir", pacmanKeyring, "--logfile", "/dev/null", "--noconfirm"}
 		if out, err := exec.Command("pacman", append(base, "-Fy")...).CombinedOutput(); err != nil {
 			return nil, names, fmt.Errorf("the files list of Arch's core repository: %w: %s", err, strings.TrimSpace(string(out)))
 		}

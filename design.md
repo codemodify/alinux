@@ -204,6 +204,29 @@ Some of the layout serves what is hard to add to an installed machine:
   the signed image holds that line.
 - The data part is formatted for per-sandbox disk limits, which may ship later.
 
+### Changing alinux into blinux (system-convert)
+
+`system-convert --image FILE` changes an installed alinux into blinux, or a layer on it
+such as clinux, in place: files, accounts and settings stay, and nothing is copied off
+the disk. Upgrades only; there is no way back down afterwards (the owner, 2026-12-29).
+It shows its plan first and changes nothing without `--yes`.
+
+alinux's root partition becomes the data part, with the same partition id. While alinux
+runs, the end of its file system is emptied, a few GiB for the two system copies (ext4's
+own atomic moves; nothing is ever in only one place), and the new system is built into an
+image file in what is kept. Then one restart, through a one-time start-up image made from
+alinux's own kernel. With nothing mounted, it shrinks the file system (nothing is left to
+move), makes the two system partitions after it, writes the image into the first, and
+moves alinux's own folders into `/alinux-old`; `/home` and `/srv` stay where they are.
+Each step is written to a journal on the boot partition, and each can run again after a
+power cut. Three failed tries undo the change.
+
+The new system then starts once, on trial, while the loader's default is the old alinux,
+started from its folder. If the new system passes its checks it becomes the default and
+the old alinux is deleted. If it does not, or never finishes starting, the old alinux
+starts, and the next restart undoes the change: the partitions as they were, the file
+system grown back, every folder in its place.
+
 ## Sandboxed apps
 
 An environment holds one or more apps with private data. Apps cannot change their

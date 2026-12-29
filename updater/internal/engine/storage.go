@@ -147,54 +147,80 @@ func initialize(root, disk, slot string) error {
 	if !strings.EqualFold(actual, i.Slots[slot]) {
 		return errors.New("installation root is not the chosen disk partition")
 	}
+	id, err := initializeAt(root, i, slot)
+	if err != nil {
+		return err
+	}
+	return makeLoaderDefault(filepath.Join(root, "boot"), id)
+}
+
+// makeLoaderDefault makes the first system the loader's default.
+func makeLoaderDefault(esp, id string) error {
+	if err := durableWrite(filepath.Join(esp, "loader/loader.conf"), []byte("default system-"+id+".conf\ntimeout 3\neditor no\n"), 0644); err != nil {
+		return err
+	}
+	// Existing static slot entries refer to obsolete writable layouts.
+	for _, name := range []string{"system-a.conf", "system-b.conf"} {
+		if err := os.Remove(filepath.Join(esp, "loader/entries", name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return run("sync", "-f", esp)
+}
+
+// initializeAt makes the first system of an installation whose partitions are known.
+// system-convert uses it before they exist: its root is an image file then. It
+// leaves the loader's default alone, and returns the new system's id.
+func initializeAt(root string, i Installation, slot string) (string, error) {
+	var err error
 	data := filepath.Join(root, "system-data")
 	meta := filepath.Join(data, "update")
 	if exists(filepath.Join(meta, "state.json")) {
-		return errors.New("installation already has generation state")
+		return "", errors.New("installation already has generation state")
 	}
 	id := newID()
 	// Apply derived defaults before copying private /var. In particular D-Bus
 	// must use the retained machine identity instead of a bootstrap-generated ID.
 	if err = writeCoreConfiguration(root, i, id, slot); err != nil {
-		return err
+		return "", err
 	}
 	stateRoot := filepath.Join(data, "state")
 	generationVar := filepath.Join(stateRoot, "cores", id, "var")
 	for _, p := range []string{generationVar, filepath.Join(stateRoot, "etc-overrides"), filepath.Join(stateRoot, "etc-work"), filepath.Join(stateRoot, "shared/var/lib/iwd"), filepath.Join(stateRoot, "shared/var/log"), filepath.Join(data, "home"), filepath.Join(data, "srv"), filepath.Join(meta, "deployments")} {
 		if err = os.MkdirAll(p, 0700); err != nil {
-			return err
+			return "", err
 		}
 	}
 	// The data partition itself and root-owned package directories must be searchable
 	// by services. Secrets retain their individual modes from the source.
 	for _, p := range []string{data, filepath.Join(data, "home"), filepath.Join(data, "srv"), stateRoot, filepath.Join(stateRoot, "etc-overrides"), filepath.Join(stateRoot, "cores"), filepath.Dir(generationVar), generationVar, filepath.Join(stateRoot, "shared"), filepath.Join(stateRoot, "shared/var"), filepath.Join(stateRoot, "shared/var/lib")} {
 		if err = os.Chmod(p, 0755); err != nil {
-			return err
+			return "", err
 		}
 	}
 	if err = copyTree(filepath.Join(root, "var"), generationVar); err != nil {
-		return err
+		return "", err
 	}
 	for _, name := range []string{"passwd", "shadow", "group", "gshadow"} {
 		if err = copyFile(filepath.Join(root, "etc", name), filepath.Join(stateRoot, "cores", id, "accounts", name)); err != nil {
-			return err
+			return "", err
 		}
 		if err = durableWrite(filepath.Join(stateRoot, "cores", id, "account-additions", name), nil, 0600); err != nil {
-			return err
+			return "", err
 		}
 	}
 	for _, p := range sharedVarPaths {
 		if err = os.MkdirAll(filepath.Join(stateRoot, "shared/var", p), 0700); err != nil {
-			return err
+			return "", err
 		}
 		src := filepath.Join(root, "var", p)
 		if exists(src) {
 			if err = copyTree(src, filepath.Join(stateRoot, "shared/var", p)); err != nil {
-				return err
+				return "", err
 			}
 		}
 		if err = os.MkdirAll(filepath.Join(generationVar, p), 0755); err != nil {
-			return err
+			return "", err
 		}
 	}
 	// Start with actual machine configuration only. Package defaults remain in
@@ -206,7 +232,7 @@ func initialize(root, disk, slot string) error {
 		}
 		info, err := os.Stat(src)
 		if err != nil {
-			return err
+			return "", err
 		}
 		dst := filepath.Join(stateRoot, "etc-overrides", p)
 		if info.IsDir() {
@@ -215,66 +241,57 @@ func initialize(root, disk, slot string) error {
 			err = copyFile(src, dst)
 		}
 		if err != nil {
-			return err
+			return "", err
 		}
 	}
 	// SSH package defaults remain in the generation; only generated host identity
 	// keys belong to persistent overrides before the user makes any changes.
 	keys, err := filepath.Glob(filepath.Join(root, "etc/ssh/ssh_host_*_key"))
 	if err != nil {
-		return err
+		return "", err
 	}
 	for _, key := range keys {
 		for _, source := range []string{key, key + ".pub"} {
 			if exists(source) {
 				if err = copyFile(source, filepath.Join(stateRoot, "etc-overrides/ssh", filepath.Base(source))); err != nil {
-					return err
+					return "", err
 				}
 			}
 		}
 	}
 	if err = removeCredentials(root); err != nil {
-		return err
+		return "", err
 	}
 	pkgs, err := packageInventory(root)
 	if err != nil {
-		return err
+		return "", err
 	}
 	distro, err := readDistro(filepath.Join(root, distroFile))
 	if err != nil {
-		return err
+		return "", err
 	}
 	d := Deployment{Schema: Schema, Name: distro.Name, ID: id, Core: id, Slot: slot, PartUUID: i.Slots[slot], Packages: pkgs, Created: time.Now().UTC(), Verified: false}
 	if err = buildBoot(root, filepath.Join(root, "boot"), filepath.Join(root, secureBootKeys), &d); err != nil {
-		return err
+		return "", err
 	}
 	s := Store{meta}
 	if err = writeJSON(filepath.Join(meta, "installation.json"), i); err != nil {
-		return err
+		return "", err
 	}
 	if err = s.put(d); err != nil {
-		return err
+		return "", err
 	}
 	if err = writeBootEntry(filepath.Join(root, "boot"), d); err != nil {
-		return err
-	}
-	if err = durableWrite(filepath.Join(root, "boot/loader/loader.conf"), []byte("default system-"+id+".conf\ntimeout 3\neditor no\n"), 0644); err != nil {
-		return err
-	}
-	// Existing static slot entries refer to obsolete writable layouts.
-	for _, name := range []string{"system-a.conf", "system-b.conf"} {
-		if err = os.Remove(filepath.Join(root, "boot/loader/entries", name)); err != nil && !os.IsNotExist(err) {
-			return err
-		}
+		return "", err
 	}
 	if err = s.save(State{Schema: Schema, Confirmed: id}); err != nil {
-		return err
+		return "", err
 	}
 	if err = run("sync", "-f", root); err != nil {
-		return err
+		return "", err
 	}
 	fmt.Println("Initialized immutable deployment", id)
-	return nil
+	return id, nil
 }
 
 func writeCoreConfiguration(root string, i Installation, id, slot string) error {

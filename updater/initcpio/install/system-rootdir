@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+build() {
+    # After system-convert the root file system has disk limits: mounting it needs these.
+    map add_module quota_v2 quota_tree
+    add_runscript
+}
+help() { echo 'Starts the system in the folder rootdir= names on the root file system (the old alinux after system-convert).'; }

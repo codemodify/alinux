@@ -1,4 +1,6 @@
-// evacuate empties the end of a mounted ext4 file system online, so that a shrink
+//go:build linux && (amd64 || arm64)
+
+// Package evacuate empties the end of a mounted ext4 file system online, so that a shrink
 // moves neither data nor inodes. Data: each regular file's blocks past the new end are moved, with ext4's
 // own atomic move (EXT4_IOC_MOVE_EXT, as e4defrag uses), into a donor file whose
 // blocks lie before it. A donor that comes out past the end, and every donor after a
@@ -10,15 +12,13 @@
 // rename, so a power cut leaves every name whole; the next run finishes the rest. A
 // folder's times are kept in .evacuate/times while it is changed, and put back by the
 // next run after a power cut. It refuses, changing nothing, a size the data does not
-// fit in. A prototype for amd64 Linux (scripts/qemu-convert-proto.gos uses it).
-//
-//	evacuate -dev /dev/loop0 -mnt /mnt/t -size 20G [-dry] [-offline]
-package main
+// fit in. system-convert uses it to make room for a
+// layer's system copies at the end of an alinux root.
+package evacuate
 
 import (
 	"encoding/binary"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -37,7 +37,6 @@ const (
 	extentInline  = 0x200
 	extentUnknown = 0x2
 	maxTries      = 1024
-	sysRenameat2  = 316 // amd64; the prototype is built for it
 )
 
 type extent struct{ logical, physical, length uint64 }
@@ -47,28 +46,57 @@ type geometry struct {
 	firstDataBlock, blocksPerGroup, inodesPerGroup uint64
 }
 
-func main() {
-	dev := flag.String("dev", "", "the file system's device")
-	mnt := flag.String("mnt", "", "where it is mounted")
-	size := flag.String("size", "", "the size it shrinks to, such as 20G")
-	dry := flag.Bool("dry", false, "only say what is past the end")
-	offline := flag.Bool("offline", false, "nothing else uses the file system: open files and sockets are moved too")
-	flag.Parse()
-	g, err := readGeometry(*dev)
+// Options says what to empty: the file system on Dev, mounted at Mount, emptied past
+// Keep bytes. Dry only counts what is past that end. Offline also moves what running
+// programs hold: nothing else may use the file system then.
+type Options struct {
+	Dev, Mount   string
+	Keep         uint64
+	Dry, Offline bool
+	Log          io.Writer
+}
+
+// Result counts what is still past the end after a run: inodes, folders with blocks
+// there, and files with data there. All three are 0 when a shrink has nothing to move.
+type Result struct {
+	Inodes, Folders, Files int
+}
+
+// Empty says nothing is left past the end.
+func (r Result) Empty() bool { return r.Inodes == 0 && r.Folders == 0 && r.Files == 0 }
+
+type failure struct{ error }
+
+// Run empties the end of the file system, or with Dry only counts what is there. It
+// refuses, changing nothing, a size the data does not fit in with 2% to work in.
+func Run(o Options) (res Result, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			f, ok := r.(failure)
+			if !ok {
+				panic(r)
+			}
+			err = f.error
+		}
+	}()
+	if o.Log == nil {
+		o.Log = io.Discard
+	}
+	logw = o.Log
+	g, err := readGeometry(o.Dev)
 	check(err)
-	keep, err := parseSize(*size)
-	check(err)
+	keep := o.Keep
 	end := keep / g.blockSize // the first block past the new end
 	if end >= g.blocks {
 		fail("the size is not smaller than the file system")
 	}
-	s := &state{mnt: filepath.Clean(*mnt), dev: *dev, g: g, end: end, offline: *offline, dry: *dry}
+	s := &state{mnt: filepath.Clean(o.Mount), dev: o.Dev, g: g, end: end, offline: o.Offline, dry: o.Dry}
 	// What is used must fit before the end, with room to work: refused before anything
 	// is changed.
 	var sf syscall.Statfs_t
-	check(syscall.Statfs(*mnt, &sf))
+	check(syscall.Statfs(o.Mount, &sf))
 	used := (sf.Blocks - sf.Bfree) * uint64(sf.Bsize) / g.blockSize
-	used -= min(used, ownBlocks(filepath.Join(*mnt, ".evacuate"), g.blockSize)) // a run before kept them
+	used -= min(used, ownBlocks(filepath.Join(o.Mount, ".evacuate"), g.blockSize)) // a run before kept them
 	if room := end - end/50; used > room {
 		fail(fmt.Sprintf("%d MiB used does not fit in %d MiB with 2%% to work in: free some first, or keep it larger",
 			used*g.blockSize>>20, room*g.blockSize>>20))
@@ -79,7 +107,7 @@ func main() {
 	// Groups wholly before the new end keep their inodes; the inodes of the rest,
 	// a part group at the end too, are moved.
 	s.inoLimit = (end - g.firstDataBlock) / g.blocksPerGroup * g.inodesPerGroup
-	fmt.Printf("blocks %d of %d bytes; the new end is block %d; inodes past %d move\n", g.blocks, g.blockSize, end, s.inoLimit)
+	fmt.Fprintf(logw, "blocks %d of %d bytes; the new end is block %d; inodes past %d move\n", g.blocks, g.blockSize, end, s.inoLimit)
 	if !s.dry {
 		check(os.MkdirAll(s.hold, 0o700))
 		timesDir = filepath.Join(s.evac, "times")
@@ -90,8 +118,7 @@ func main() {
 	}
 	s.dataPass()
 	if s.dry {
-		s.count()
-		return
+		return s.count(), nil
 	}
 	s.findBusy()
 	for pass := 1; pass <= 8; pass++ {
@@ -104,14 +131,17 @@ func main() {
 		if s.relinkAll() {
 			changed = true
 		}
-		fmt.Printf("inode pass %d: folders %d, files %d, others %d, linked %d, skipped %d, placeholders %d\n", pass, s.nDirs, s.nFiles, s.nOthers, s.nLinked, s.nSkipped, s.nParked)
+		fmt.Fprintf(logw, "inode pass %d: folders %d, files %d, others %d, linked %d, skipped %d, placeholders %d\n", pass, s.nDirs, s.nFiles, s.nOthers, s.nLinked, s.nSkipped, s.nParked)
 		if !changed {
 			break
 		}
 	}
 	s.dataPass() // what the inode passes made: checked again
-	s.count()
+	return s.count(), nil
 }
+
+// logw is where a run says what it does.
+var logw io.Writer = io.Discard
 
 type state struct {
 	mnt, evac, hold string
@@ -141,12 +171,12 @@ func (s *state) fence() {
 	dir := filepath.Join(s.evac, "fence")
 	check(os.MkdirAll(dir, 0o700))
 	if err := setFlags(dir, fsTopdirFl); err != nil {
-		fmt.Println("fence: the T flag:", err)
+		fmt.Fprintln(logw, "fence: the T flag:", err)
 	}
 	// ext4 puts a large reservation where the last large one ended, not near its
 	// file's inode; with every reservation counted small, it goes near the inode.
 	if restore, err := tune(s.dev, "mb_stream_req", "1000000000"); err != nil {
-		fmt.Println("fence: mb_stream_req:", err)
+		fmt.Fprintln(logw, "fence: mb_stream_req:", err)
 	} else {
 		defer restore()
 	}
@@ -158,12 +188,12 @@ func (s *state) fence() {
 			if errors.Is(err, fs.ErrExist) {
 				continue // a run before made it
 			}
-			fmt.Println("fence:", err)
+			fmt.Fprintln(logw, "fence:", err)
 			break
 		}
 		got, err := s.fill(filepath.Join(d, "f"))
 		if err != nil {
-			fmt.Println("fence:", err)
+			fmt.Fprintln(logw, "fence:", err)
 			break
 		}
 		if got == 0 {
@@ -173,7 +203,7 @@ func (s *state) fence() {
 		}
 	}
 	if !s.fenced || taken > 0 {
-		fmt.Printf("fence: %d bytes past the end taken, in %d files\n", taken, n)
+		fmt.Fprintf(logw, "fence: %d bytes past the end taken, in %d files\n", taken, n)
 	}
 	s.fenced = true
 }
@@ -286,7 +316,7 @@ func (s *state) dataPass() {
 		}
 		exts, err := extents(path)
 		if err != nil {
-			fmt.Println("skip (extents):", path, err)
+			fmt.Fprintln(logw, "skip (extents):", path, err)
 			skipped++
 			return nil
 		}
@@ -310,7 +340,7 @@ func (s *state) dataPass() {
 			s.holds += h
 		}
 		if err != nil {
-			fmt.Println("skip (move):", path, err)
+			fmt.Fprintln(logw, "skip (move):", path, err)
 			skipped++
 			return nil
 		}
@@ -319,7 +349,7 @@ func (s *state) dataPass() {
 		return nil
 	})
 	check(err)
-	fmt.Printf("files past the end %d, moved %d, skipped %d, bytes %d, holds %d\n", files, moved, skipped, bytes, s.holds-first)
+	fmt.Fprintf(logw, "files past the end %d, moved %d, skipped %d, bytes %d, holds %d\n", files, moved, skipped, bytes, s.holds-first)
 }
 
 // findBusy notes the inodes that programs have open or use as their folder: online,
@@ -352,7 +382,7 @@ func (s *state) findBusy() {
 }
 
 func (s *state) skip(why, path string, err error) {
-	fmt.Printf("skip (%s): %s %v\n", why, path, err)
+	fmt.Fprintf(logw, "skip (%s): %s %v\n", why, path, err)
 	s.nSkipped++
 }
 
@@ -838,8 +868,8 @@ func finishLinks(j string) error {
 }
 
 // count says what is still past the end, kept placeholders aside.
-func (s *state) count() {
-	var inodes, dirBlocks int
+func (s *state) count() Result {
+	var inodes, dirBlocks, files int
 	byType := map[string]int{}
 	filepath.WalkDir(s.mnt, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -862,18 +892,22 @@ func (s *state) count() {
 			inodes++
 			byType[d.Type().String()]++
 			if inodes <= 5 {
-				fmt.Println("  still past the end:", path, st.Ino)
+				fmt.Fprintln(logw, "  still past the end:", path, st.Ino)
 			}
+		}
+		if d.Type().IsRegular() && s.blocksInTail(path) {
+			files++
 		}
 		if d.IsDir() && s.blocksInTail(path) {
 			dirBlocks++
 			if dirBlocks <= 5 {
-				fmt.Println("  folder with blocks past the end:", path, st.Ino)
+				fmt.Fprintln(logw, "  folder with blocks past the end:", path, st.Ino)
 			}
 		}
 		return nil
 	})
-	fmt.Printf("inodes past the end %d %v, folders with blocks past the end %d\n", inodes, byType, dirBlocks)
+	fmt.Fprintf(logw, "inodes past the end %d %v, folders with blocks past the end %d, files with data past the end %d\n", inodes, byType, dirBlocks, files)
+	return Result{Inodes: inodes, Folders: dirBlocks, Files: files}
 }
 
 // move moves the file's ranges past the end into donors before it.
@@ -1330,25 +1364,10 @@ func devOf(path string) uint64 {
 	return st.Dev
 }
 
-func parseSize(s string) (uint64, error) {
-	mult := uint64(1)
-	switch {
-	case strings.HasSuffix(s, "G"):
-		mult, s = 1<<30, strings.TrimSuffix(s, "G")
-	case strings.HasSuffix(s, "M"):
-		mult, s = 1<<20, strings.TrimSuffix(s, "M")
-	}
-	n, err := strconv.ParseUint(s, 10, 64)
-	return n * mult, err
-}
-
 func check(err error) {
 	if err != nil {
-		fail(err.Error())
+		panic(failure{err})
 	}
 }
 
-func fail(msg string) {
-	fmt.Fprintln(os.Stderr, "evacuate:", msg)
-	os.Exit(1)
-}
+func fail(msg string) { panic(failure{errors.New(msg)}) }

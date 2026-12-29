@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+build() {
+    # ext4 with disk limits (the "format" step adds them) needs the quota modules to mount.
+    map add_module vfat nls_cp437 nls_iso8859-1 efivarfs ext4 quota_v2 quota_tree
+    map add_binary /usr/bin/system-convert e2fsck resize2fs tune2fs mke2fs mkfs.ext4 sgdisk partx findmnt
+    add_runscript
+}
+help() { echo 'The one-time start-up of system-convert: changes alinux into blinux, or a layer on it.'; }

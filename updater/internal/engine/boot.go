@@ -301,6 +301,10 @@ func health() error {
 		return err
 	}
 	defer lock.Close()
+	// The first start after system-convert has checks of its own.
+	if handled, err := convertTrial(s); handled {
+		return err
+	}
 	st, err := s.state()
 	if err != nil {
 		return err
@@ -428,6 +432,9 @@ func watchdog() error {
 	}
 	if b, err := os.ReadFile("/run/system-update/healthy"); err == nil && strings.TrimSpace(string(b)) == current {
 		return nil
+	}
+	if handled, err := convertWatchdog(); handled {
+		return err
 	}
 	// The default entry is always the confirmed system, so a trial is a boot of any
 	// other. This needs neither the data partition nor a changed kernel command line.

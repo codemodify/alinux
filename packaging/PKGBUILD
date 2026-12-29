@@ -13,6 +13,7 @@ options=(!debug)
 build() {
   export GOPROXY=off GOFLAGS=-trimpath GOTOOLCHAIN=local GOWORK=off
   (cd "$ALINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-update" ./cmd/system-update)
+  (cd "$ALINUX_SOURCE/updater" && CGO_ENABLED=0 go build -o "$srcdir/system-convert" ./cmd/system-convert)
   # These use goframework from the workspace that build-packages.gos prepares.
   unset GOWORK
   (cd "$ALINUX_SOURCE/system-config" && CGO_ENABLED=0 go build -ldflags='-s -w' -o "$srcdir/" ./cmd/...)
@@ -33,13 +34,18 @@ package_system-update() {
   local from="$ALINUX_SOURCE"
   install -Dm755 "$srcdir/system-update" "$pkgdir/usr/bin/system-update"
   install -Dm755 "$from/installer/system-install" "$pkgdir/usr/bin/system-install"
-  install -Dm755 "$from/updater/initcpio/hooks/system-state" "$pkgdir/usr/lib/initcpio/hooks/system-state"
-  install -Dm755 "$from/updater/initcpio/install/system-state" "$pkgdir/usr/lib/initcpio/install/system-state"
+  install -Dm755 "$srcdir/system-convert" "$pkgdir/usr/bin/system-convert"
+  for hook in system-state system-convert system-rootdir; do
+    install -Dm755 "$from/updater/initcpio/hooks/$hook" "$pkgdir/usr/lib/initcpio/hooks/$hook"
+    install -Dm755 "$from/updater/initcpio/install/$hook" "$pkgdir/usr/lib/initcpio/install/$hook"
+  done
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" "$from"/updater/systemd/*.service "$from"/updater/systemd/*.timer
   install -Dm644 "$from/updater/systemd/60-system-update-watchdog.conf" "$pkgdir/usr/lib/systemd/system.conf.d/60-system-update-watchdog.conf"
   # Room for hibernation, where the person has allowed it.
   install -d "$pkgdir/usr/lib/systemd/system/multi-user.target.wants"
   ln -s ../system-update-swap.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/system-update-swap.service"
+  # Continues or undoes a change of system (system-convert) on alinux; does nothing otherwise.
+  ln -s ../system-convert-resume.service "$pkgdir/usr/lib/systemd/system/multi-user.target.wants/system-convert-resume.service"
   install -Dm755 "$from/updater/systemd/sleep" "$pkgdir/usr/lib/systemd/system-sleep/system-update"
   # Plain log files under /var/log turn over weekly; the journal keeps its own size.
   install -Dm644 /dev/stdin "$pkgdir/etc/logrotate.d/system" <<<$'/var/log/*.log {\n  weekly\n  rotate 4\n  compress\n  missingok\n  notifempty\n  copytruncate\n}'

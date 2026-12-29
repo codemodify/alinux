@@ -1,0 +1,15 @@
+[Unit]
+Description=Continue or undo a change of system (system-convert)
+ConditionPathExists=/boot/system-convert/journal.json
+ConditionPathExists=!/usr/lib/system-update/core-id
+After=boot.mount
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/system-convert internal-resume
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

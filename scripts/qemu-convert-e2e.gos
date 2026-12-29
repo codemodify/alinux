@@ -1,0 +1,325 @@
+#!/usr/bin/env gos
+
+// system-convert, end to end, in a disposable QEMU machine: alinux is installed and
+// given files, then changed into the system on a second installer image (blinux or a
+// layer on it), with one restart. Every file's checksum is compared after the change,
+// and the old alinux must be gone once the new system has passed its checks.
+//
+//	scripts/qemu-convert-e2e.gos --iso build/out/alinux-*.iso --to ../blinux/build/out/blinux-*.iso \
+//	    --out build/convert-e2e [--cut-offline SECONDS] [--fail]
+//
+// --cut-offline cuts the power that many seconds into the restart's steps, as a power
+// cut does; the steps must go on from where they were. --fail gives the new system a
+// failing check: it must not stay, and alinux must come back as it was.
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../tests/vm"
+)
+
+var (
+	iso   = flag.String("iso", "", "alinux's installer image")
+	to    = flag.String("to", "", "the installer image of the system to change to")
+	out   = flag.String("out", "", "a new folder")
+	cut   = flag.Int("cut-offline", 0, "seconds into the restart's steps to cut the power; 0: no cut")
+	fail  = flag.Bool("fail", false, "the new system fails its checks: the change must be undone")
+	keep  = flag.Bool("keep", false, "leave the VM running")
+	alinx string
+)
+
+const user = "alinux-test"
+
+func main() {
+	flag.Parse()
+	if *iso == "" || *out == "" || *to == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	alinx = filepath.Dir(filepath.Dir(script))
+	image, err := filepath.Abs(*to)
+	check(err)
+	machine, err := vm.New(*out, alinx)
+	check(err)
+	// The new system's installer image is a second disk, as a USB stick is.
+	machine.BeforeStart = func(c *vm.Config) {
+		c.Devices = []string{"-drive", "if=none,id=to0,format=raw,readonly=on,file=" + image, "-device", "virtio-blk-pci,drive=to0"}
+	}
+	t := &test{vm: machine}
+	current = machine
+	err = t.run()
+	if !*keep {
+		machine.Stop()
+	}
+	check(err)
+	note("passed")
+}
+
+type test struct{ vm *vm.VM }
+
+func note(text string) { fmt.Println("convert-e2e:", text) }
+
+// current is stopped when a check fails, unless --keep.
+var current *vm.VM
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "convert-e2e:", err)
+		if current != nil && !*keep {
+			current.Stop()
+		}
+		os.Exit(1)
+	}
+}
+
+func (t *test) must(script string, timeout time.Duration) string {
+	out, err := t.vm.Guest(script, nil, timeout)
+	if err != nil {
+		check(fmt.Errorf("%s: %w: %s", firstLine(script), err, out))
+	}
+	return strings.TrimSpace(out)
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+// restart restarts the machine and waits for the system it starts next.
+func (t *test) restart(timeout time.Duration) error {
+	if err := t.vm.Reboot(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for time.Now().Before(deadline) {
+		if _, err := t.vm.QGA("guest-ping", nil); err != nil {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	return t.vm.Wait(timeout)
+}
+
+// running says which system answers: alinux, alinux-old (from its folder) or the new one.
+func (t *test) running() string {
+	return t.must(`. /usr/lib/os-release; case " $(cat /proc/cmdline) " in *" rootdir=alinux-old "*) echo alinux-old;; *) echo "$ID";; esac`, time.Minute)
+}
+
+func (t *test) sums(when, root, list string) {
+	out := t.must("cd "+root+" && sha256sum --quiet -c "+list+" 2>&1 | tail -5; echo rc=${PIPESTATUS[0]} files=$(wc -l < "+list+")", 30*time.Minute)
+	if !strings.Contains(out, "rc=0 ") {
+		check(fmt.Errorf("%s: files differ: %s", when, out))
+	}
+	note(when + ": every file matches (" + out[strings.Index(out, "files="):] + ")")
+}
+
+func (t *test) run() error {
+	secret := make([]byte, 18)
+	rand.Read(secret)
+	password := base64.RawURLEncoding.EncodeToString(secret)
+
+	note("install alinux")
+	if err := t.vm.Create(*iso, "40G", "4G", 4); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(7 * time.Minute); err != nil {
+		return err
+	}
+	if _, err := t.vm.Guest("system-install --disk /dev/vda --user "+user+" --yes --password-stdin >/tmp/install.log 2>&1", []byte(password+"\n"), time.Hour); err != nil {
+		return err
+	}
+	if err := t.vm.Stop(); err != nil {
+		return err
+	}
+	if err := t.vm.Start(false); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(7 * time.Minute); err != nil {
+		return err
+	}
+
+	note("this system-convert, built now, into alinux")
+	bin := filepath.Join(t.vm.Out, "system-convert")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/system-convert")
+	build.Dir = filepath.Join(alinx, "updater")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off", "GOWORK=off")
+	if b, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("building system-convert: %w: %s", err, b)
+	}
+	updater := filepath.Join(t.vm.Out, "system-update")
+	build = exec.Command("go", "build", "-o", updater, "./cmd/system-update")
+	build.Dir = filepath.Join(alinx, "updater")
+	build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off", "GOWORK=off")
+	if b, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("building system-update: %w: %s", err, b)
+	}
+	files := map[string]string{bin: "/usr/bin/system-convert", updater: "/root/system-update.new",
+		filepath.Join(alinx, "updater/systemd/system-convert-resume.service"): "/usr/lib/systemd/system/system-convert-resume.service"}
+	for _, hook := range []string{"system-convert", "system-rootdir"} {
+		files[filepath.Join(alinx, "updater/initcpio/install", hook)] = "/usr/lib/initcpio/install/" + hook
+		files[filepath.Join(alinx, "updater/initcpio/hooks", hook)] = "/usr/lib/initcpio/hooks/" + hook
+	}
+	for local, guest := range files {
+		if err := t.vm.Upload(local, guest); err != nil {
+			return err
+		}
+	}
+	t.must("chmod 755 /usr/bin/system-convert /usr/lib/initcpio/install/system-* /usr/lib/initcpio/hooks/system-*; systemctl enable system-convert-resume.service", time.Minute)
+
+	note("files of the person's, and of the system, with their checksums")
+	t.must(`set -e
+h=/home/`+user+`
+cp -a /usr/share $h/share1
+for i in $(seq 1 30); do head -c $((RANDOM*8000)) /dev/urandom > $h/big$i; done
+for i in $(seq 1 2000); do mkdir -p $h/d$((i%200)); head -c $((RANDOM%9000)) /dev/urandom > $h/d$((i%200))/f$i; done
+for i in $(seq 1 30 2); do rm -f $h/big$i; done
+ln $h/big2 $h/big2-link; chown -R `+user+`: $h
+mkdir -p /srv/site && head -c 100000 /dev/urandom > /srv/site/data
+hostnamectl hostname convert-e2e
+sync
+cd / && find . -xdev -type f ! -path ./proc/\* ! -path ./sys/\* ! -path ./run/\* ! -path ./tmp/\* ! -path ./var/log/\* ! -path ./var/cache/\* ! -path ./var/lib/systemd/\* ! -path ./etc/machine-id ! -path ./root/sums.\* ! -path ./root/system-update.new -print0 | sort -z | xargs -0 sha256sum > /root/sums.all
+grep -E ' \./(home|srv)/' /root/sums.all > /root/sums.data
+cp /root/sums.all /root/sums.data /home/
+cat /etc/machine-id > /home/machine-id.before
+df -h / | tail -1`, 20*time.Minute)
+
+	note("the plan, before anything changes")
+	plan := t.must("system-convert --image /dev/vdb 2>&1", 20*time.Minute)
+	fmt.Println(plan)
+	if !strings.Contains(plan, "Nothing has changed") {
+		return fmt.Errorf("the plan did not stop before changing anything")
+	}
+
+	note("the change, while alinux runs")
+	fmt.Println(t.must("system-convert --image /dev/vdb --yes > /root/convert.log 2>&1; rc=$?; tail -15 /root/convert.log; exit $rc", 2*time.Hour))
+	t.sums("after the online part, on alinux", "/", "/root/sums.all")
+	note(t.must("system-convert status; cat /boot/loader/loader.conf | head -1; ls /boot/loader/entries", time.Minute))
+
+	// The image's system-update is the installer image's; the new system's first start
+	// needs this one, which finishes the change, as an image built from it has.
+	failing := ""
+	if *fail {
+		note("the new system is given a failing check")
+		failing = "printf '#!/bin/sh\\necho deliberate test failure\\nexit 1\\n' > /run/img/usr/lib/system-update/health.d/50-test-failure\nchmod 755 /run/img/usr/lib/system-update/health.d/50-test-failure\n"
+	}
+	{
+		t.must(`set -e
+mkdir -p /run/img && mount -o loop /.system-convert/system-a.img /run/img
+install -m755 /root/system-update.new /run/img/usr/bin/system-update
+`+failing+`umount /run/img
+hash=$(sha256sum /.system-convert/system-a.img | cut -d' ' -f1)
+sed -i "s/\"image_hash\": *\"[0-9a-f]*\"/\"image_hash\": \"$hash\"/" /boot/system-convert/journal.json
+grep -q "$hash" /boot/system-convert/journal.json`, 10*time.Minute)
+	}
+
+	note("the restart")
+	if *cut > 0 {
+		if err := t.vm.Reboot(); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(*cut) * time.Second)
+		log, _ := os.ReadFile(filepath.Join(t.vm.Out, "serial-disk.log"))
+		lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+		note(fmt.Sprintf("the power cut, %d s in, at: %s", *cut, lines[len(lines)-1]))
+		if _, err := t.vm.QMP("quit", nil); err != nil {
+			return err
+		}
+		for t.vm.Running() {
+			time.Sleep(200 * time.Millisecond)
+		}
+		if err := t.vm.Start(false); err != nil {
+			return err
+		}
+		if err := t.vm.Wait(45 * time.Minute); err != nil {
+			return err
+		}
+	} else if err := t.restart(45 * time.Minute); err != nil {
+		return err
+	}
+	if *fail {
+		return t.undone()
+	}
+	return t.changed()
+}
+
+// changed checks the new system after its first start.
+func (t *test) changed() error {
+	if r := t.running(); r == "alinux" || r == "alinux-old" {
+		return fmt.Errorf("%s started, not the new system: %s", r, t.must("cat /boot/system-convert/journal.json 2>&1", time.Minute))
+	}
+	note("the new system runs: " + t.must(". /usr/lib/os-release; echo $PRETTY_NAME; findmnt -n -o SOURCE,PARTLABEL /", time.Minute))
+	// Its health check confirms it and deletes the old alinux.
+	t.must("for i in $(seq 1 120); do [ -e /run/system-update/healthy ] && exit 0; sleep 5; done; systemctl status system-update-health.service; exit 1", 15*time.Minute)
+	note(t.must(`set -e
+lsblk -n -o NAME,SIZE,PARTLABEL /dev/vda
+cat /boot/loader/loader.conf | head -1
+test ! -e /system-data/alinux-old || { echo "the old alinux is still there"; exit 1; }
+test ! -e /boot/system-convert || { echo "the change's start-up files are still there"; exit 1; }
+test ! -e /system-data/.system-convert || { echo "the change's work folder is still there"; exit 1; }
+cat /system-data/update/converted.json`, 5*time.Minute))
+	t.sums("the person's files, after the change", "/", "/home/sums.data")
+	note(t.must(`set -e
+test "$(cat /proc/sys/kernel/hostname)" = convert-e2e
+test "$(cat /etc/machine-id)" = "$(cat /home/machine-id.before)"
+id `+user+` | grep -q wheel
+grep -q '^`+user+`:\$' /etc/shadow
+runuser -u `+user+` -- test -w /home/`+user+`
+system-update status | head -5
+echo "name, identity, account, password and home kept"`, 5*time.Minute))
+	note("the change lasts: the next start is the new system again")
+	if err := t.restart(10 * time.Minute); err != nil {
+		return err
+	}
+	if r := t.running(); r == "alinux" || r == "alinux-old" {
+		return fmt.Errorf("%s started after the change was confirmed", r)
+	}
+	return nil
+}
+
+// undone checks that a new system that failed its checks did not stay.
+func (t *test) undone() error {
+	// The new system tries its checks for some minutes, then restarts the old alinux.
+	r := ""
+	for deadline := time.Now().Add(20 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+		out, err := t.vm.Guest(`. /usr/lib/os-release; case " $(cat /proc/cmdline) " in *" rootdir=alinux-old "*) echo alinux-old;; *) echo "$ID";; esac`, nil, time.Minute)
+		if err != nil {
+			t.vm.Wait(10 * time.Minute)
+			continue
+		}
+		if r = strings.TrimSpace(out); r == "alinux-old" {
+			break
+		}
+	}
+	if r != "alinux-old" {
+		return fmt.Errorf("after the failed check, %s runs, not the old alinux", r)
+	}
+	note("the old alinux runs from its folder: " + t.must("system-convert status; head -1 /boot/loader/loader.conf", time.Minute))
+	t.sums("the person's files, on the old alinux", "/", "/home/sums.data")
+	note("the restart that undoes the change")
+	if err := t.restart(45 * time.Minute); err != nil {
+		return err
+	}
+	if r := t.running(); r != "arch" && r != "alinux" {
+		return fmt.Errorf("after the undo, %s started, not alinux", r)
+	}
+	note(t.must(`set -e
+system-convert status
+lsblk -n -o NAME,SIZE,PARTLABEL /dev/vda
+test "$(lsblk -n -o PARTLABEL /dev/vda | grep -c system-)" = 2 || { echo "partitions are left over"; exit 1; }
+ls -d /alinux-old-* 2>/dev/null || true
+for d in /alinux-old /.system-convert /.evacuate /state /update; do test ! -e $d || { echo "$d is left over"; exit 1; }; done
+findmnt -n -o SOURCE,SIZE /`, 5*time.Minute))
+	t.sums("every file, alinux as it was", "/", "/home/sums.all")
+	return nil
+}
