@@ -14,7 +14,8 @@ import (
 // of rules in the folder RulesDir:
 //
 //	cpu GenuineIntel intel-ucode         a processor's vendor_id
-//	pci 0300 8086 vulkan-intel           a PCI device's class (its first digits) and vendor
+//	pci 0300 8086 vulkan-intel           a PCI device's class (its first digits) and vendor,
+//	pci 03 10de:1e00-ffff nvidia-open    and its products from one ID to another, if given
 //	usb 0b95 ax88179-firmware            a USB device's vendor, and its product if given: usb 0b95:1790
 //
 // The firmware that loaded drivers ask for needs no rule: Firmware names it, and
@@ -26,12 +27,17 @@ type Rule struct {
 	Kind     string // "cpu", "pci" or "usb"
 	Class    string // pci: the start of the class
 	Vendor   string // cpu: the vendor_id; pci and usb: the vendor's ID
-	Product  string // usb: the product's ID, or "" for all of the vendor's
+	Product  string // usb: the product's ID, or "" for all of the vendor's; pci: the first of its products, or ""
+	Last     string // pci: the last of its products, when Product is given
 	Packages []string
 }
 
 var packageName = regexp.MustCompile(`^[a-z0-9@_+][a-z0-9@._+-]*$`)
 var hexDigits = regexp.MustCompile(`^[0-9a-f]+$`)
+
+// productID is a PCI product's ID as Device holds it: four digits, so that they
+// compare in order as text.
+var productID = regexp.MustCompile(`^[0-9a-f]{4}$`)
 
 // ReadRules reads the rules files of a folder, in the order of their names.
 func ReadRules(dir string) ([]Rule, error) {
@@ -57,7 +63,14 @@ func ReadRules(dir string) ([]Rule, error) {
 			case f[0] == "cpu" && len(f) >= 3:
 				r = Rule{Kind: "cpu", Vendor: f[1], Packages: f[2:]}
 			case f[0] == "pci" && len(f) >= 4:
-				r = Rule{Kind: "pci", Class: strings.ToLower(f[1]), Vendor: strings.ToLower(f[2]), Packages: f[3:]}
+				vendor, products, ranged := strings.Cut(strings.ToLower(f[2]), ":")
+				r = Rule{Kind: "pci", Class: strings.ToLower(f[1]), Vendor: vendor, Packages: f[3:]}
+				if ranged {
+					var dash bool
+					if r.Product, r.Last, dash = strings.Cut(products, "-"); !dash || !productID.MatchString(r.Product) || !productID.MatchString(r.Last) || r.Last < r.Product {
+						return nil, bad
+					}
+				}
 				if !hexDigits.MatchString(r.Class) || !hexDigits.MatchString(r.Vendor) {
 					return nil, bad
 				}
@@ -88,7 +101,8 @@ func (r Rule) Matches(m Machine) bool {
 		return r.Vendor == m.CPU
 	case "pci":
 		return slices.ContainsFunc(m.Devices, func(d Device) bool {
-			return d.Bus == "pci" && strings.HasPrefix(d.Class, r.Class) && d.Vendor == r.Vendor
+			return d.Bus == "pci" && strings.HasPrefix(d.Class, r.Class) && d.Vendor == r.Vendor &&
+				(r.Product == "" || d.Product >= r.Product && d.Product <= r.Last)
 		})
 	case "usb":
 		return slices.ContainsFunc(m.Devices, func(d Device) bool {

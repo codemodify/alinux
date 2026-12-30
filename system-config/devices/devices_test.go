@@ -89,19 +89,19 @@ func TestRules(t *testing.T) {
 	}
 	dir := t.TempDir()
 	file(t, dir, "10-base.rules", "# comment\ncpu GenuineIntel intel-ucode\ncpu AuthenticAMD amd-ucode\npci 0401 8086 sof-firmware\n")
-	file(t, dir, "20-desktop.rules", "pci 03 8086 vulkan-intel intel-media-driver # Intel graphics\npci 03 1002 vulkan-radeon\nusb 0b95:1790 asix-extra\nusb 0b95 asix-all\nusb 0b95:0001 not-this\n")
+	file(t, dir, "20-desktop.rules", "pci 03 8086 vulkan-intel intel-media-driver # Intel graphics\npci 03 1002 vulkan-radeon\npci 03 8086:4600-46ff intel-range\npci 03 8086:4700-ffff not-range\nusb 0b95:1790 asix-extra\nusb 0b95 asix-all\nusb 0b95:0001 not-this\n")
 	file(t, dir, "notes.txt", "not a rules file")
 	rules, err := ReadRules(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := m.Packages(rules); !slices.Equal(got, []string{"asix-all", "asix-extra", "intel-media-driver", "intel-ucode", "vulkan-intel"}) {
+	if got := m.Packages(rules); !slices.Equal(got, []string{"asix-all", "asix-extra", "intel-media-driver", "intel-range", "intel-ucode", "vulkan-intel"}) {
 		t.Fatal(got)
 	}
-	if got := AllPackages(rules); len(got) != 9 {
+	if got := AllPackages(rules); len(got) != 11 {
 		t.Fatal(got)
 	}
-	for _, bad := range []string{"pci 03 x8086 p", "usb 0b95:zz p", "pci 03 8086 Not/A/Package", "disk sda p", "cpu GenuineIntel"} {
+	for _, bad := range []string{"pci 03 x8086 p", "pci 03 10de:1e00 p", "pci 03 10de:1e00-ff p", "pci 03 10de:2000-1e00 p", "usb 0b95:zz p", "pci 03 8086 Not/A/Package", "disk sda p", "cpu GenuineIntel"} {
 		file(t, dir, "30-bad.rules", bad+"\n")
 		if _, err := ReadRules(dir); err == nil {
 			t.Error("taken:", bad)
