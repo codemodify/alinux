@@ -50,6 +50,8 @@ func (p updates) Read(ctx context.Context) ([]Section, error) {
 		state = "the last attempt stopped: " + status.Error
 	case status.Next != nil:
 		state = "a new system is ready; restart to use it"
+	case status.Phase == "up to date":
+		state = "up to date: this system has the latest packages"
 	case status.Working:
 		state = "working: " + status.Phase
 	}

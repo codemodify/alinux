@@ -184,6 +184,23 @@ func Main(args []string) error {
 	return err
 }
 
+// upToDate is the phase of an update that found nothing newer.
+const upToDate = "up to date"
+
+// recordResult records how an update that did not finish ended. Nothing newer is not a
+// failure: the system is up to date.
+func recordResult(op *Operation, result error) {
+	switch {
+	case errors.Is(result, errNothingNew):
+		op.Phase, op.Error = upToDate, ""
+	default:
+		op.Error = result.Error()
+		if op.Phase != "publishing" {
+			op.Phase = "failed"
+		}
+	}
+}
+
 func status(s Store, st State) error {
 	fmt.Println("system updates")
 	for _, r := range []struct{ label, id string }{{"Running", cmdline()["system.deployment"]}, {"Confirmed", st.Confirmed}, {"Next boot", st.Pending}, {"Fallback", st.Fallback}} {
@@ -391,10 +408,7 @@ func update(s Store, st State, intent string) (result error) {
 	}
 	defer func() {
 		if result != nil {
-			st.Operation.Error = result.Error()
-			if st.Operation.Phase != "publishing" {
-				st.Operation.Phase = "failed"
-			}
+			recordResult(st.Operation, result)
 			_ = s.save(st)
 		}
 	}()

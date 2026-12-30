@@ -276,7 +276,7 @@ func cleanupArtifactsAt(s Store, st State, runningID, dataRoot, bootRoot string,
 			return fail(err)
 		}
 		knownOp[st.Operation.ID] = true
-		if st.Operation.Phase != "failed" && st.Operation.Phase != "confirmed" {
+		if st.Operation.Phase != "failed" && st.Operation.Phase != "confirmed" && st.Operation.Phase != upToDate {
 			protected[st.Operation.ID] = true
 		}
 	}
