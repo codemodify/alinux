@@ -1,0 +1,469 @@
+#!/usr/bin/env gos
+
+// Publishes a release of alinux, blinux or clinux on GitHub, tested, in one command:
+//
+//	scripts/gos.sh scripts/publish.gos LAYER [VERSION]
+//
+// VERSION is today's date (2026.12.31), with .1, .2 … when that is taken. In order, and
+// it stops at the first failure:
+//
+//  1. Checks: the work is committed and pushed (it never pushes), gh is signed in.
+//  2. Builds the release: the layer's release script (clinux's own for clinux).
+//  3. Tests the new image in virtual machines: installed with the installer's program,
+//     following the channel; for clinux also the desktop test and the installer's
+//     graphics fallback.
+//  4. Packs the image as a zip in 1.5 GB parts, and checks that 7-Zip gives the image back.
+//  5. Uploads the versioned release as a draft, and checks every file's size.
+//  6. Updates the channel release (machines fetch from it at once), keeping the index it
+//     had, and checks every file's size.
+//  7. Installs the previous release in a machine and updates it from the channel on
+//     GitHub, as people's machines will: it must come back on VERSION, confirmed. If it
+//     does not, the channel's index goes back to what it was and the draft stays a draft.
+//  8. Publishes the draft as the latest release.
+//
+// Its work and logs are in the layer's build/publish-VERSION; machines and copies are
+// removed when it passes. CAPPED names a program to run each build and machine under
+// (goframework's tools/capped.sh on the owner's machine). Needs gh, 7z, zip, KVM.
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+const owner = "codemodify"
+
+var (
+	alinux, root, work, layer, version, channel, repo string
+)
+
+func main() {
+	if err := publish(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "publish:", err)
+		os.Exit(1)
+	}
+}
+
+func say(format string, a ...any) {
+	fmt.Printf("publish: "+format+"\n", a...)
+}
+
+// run runs a program with its output in a log of the work folder; heavy ones go under
+// CAPPED.
+func run(logName string, heavy bool, env []string, dir, name string, args ...string) error {
+	if capped := os.Getenv("CAPPED"); heavy && capped != "" {
+		args = append([]string{"-m", "10G", name}, args...)
+		name = capped
+	}
+	c := exec.Command(name, args...)
+	c.Dir, c.Env = dir, append(os.Environ(), env...)
+	if logName != "" {
+		f, err := os.OpenFile(filepath.Join(work, logName), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		c.Stdout, c.Stderr = f, f
+	} else {
+		c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	}
+	if err := c.Run(); err != nil {
+		if logName != "" {
+			return fmt.Errorf("%s %s: %w (see %s)", filepath.Base(name), strings.Join(args[:min(len(args), 2)], " "), err, filepath.Join(work, logName))
+		}
+		return fmt.Errorf("%s: %w", filepath.Base(name), err)
+	}
+	return nil
+}
+
+func output(dir, name string, args ...string) (string, error) {
+	c := exec.Command(name, args...)
+	c.Dir, c.Stderr = dir, os.Stderr
+	out, err := c.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func publish(args []string) error {
+	if len(args) < 1 || len(args) > 2 {
+		return fmt.Errorf("usage: scripts/gos.sh scripts/publish.gos alinux|blinux|clinux [VERSION]")
+	}
+	layer = args[0]
+	script, _ := filepath.Abs(os.Args[0])
+	var err error
+	if alinux, err = filepath.EvalSymlinks(filepath.Dir(filepath.Dir(script))); err != nil {
+		return err
+	}
+	trees := map[string][]string{"alinux": {"alinux"}, "blinux": {"alinux", "blinux"}, "clinux": {"alinux", "blinux", "clinux"}}[layer]
+	if trees == nil {
+		return fmt.Errorf("the layers are alinux, blinux and clinux")
+	}
+	folder := func(name string) string { return filepath.Join(filepath.Dir(alinux), name) }
+	root, repo = folder(layer), owner+"/"+layer
+	channel = "https://github.com/" + repo + "/releases/download/channel"
+
+	// 1. Committed, pushed, signed in.
+	for _, t := range trees {
+		dir := folder(t)
+		if status, err := output(dir, "git", "status", "--porcelain"); err != nil || status != "" {
+			return fmt.Errorf("%s has changes that are not committed", t)
+		}
+		if err := run("", false, nil, dir, "git", "fetch", "-q", "origin"); err != nil {
+			return err
+		}
+		head, _ := output(dir, "git", "rev-parse", "HEAD")
+		pushed, _ := output(dir, "git", "rev-parse", "origin/dev")
+		if head != pushed {
+			return fmt.Errorf("%s's dev is not what GitHub has: push it first (this script never pushes)", t)
+		}
+	}
+	if err := run("", false, nil, root, "gh", "auth", "status"); err != nil {
+		return fmt.Errorf("gh is not signed in: %w", err)
+	}
+	previous := ""
+	if tag, err := output(root, "gh", "release", "view", "-R", repo, "--json", "tagName", "--jq", ".tagName"); err == nil {
+		previous = strings.TrimPrefix(tag, "v")
+	}
+	if len(args) == 2 {
+		version = args[1]
+	} else {
+		version = nextVersion(time.Now().Format("2006.01.02"), previous)
+	}
+	if !regexp.MustCompile(`^[0-9]+(\.[0-9]+)+$`).MatchString(version) {
+		return fmt.Errorf("%q is not a version", version)
+	}
+	if previous != "" && newer(version, previous) <= 0 {
+		return fmt.Errorf("%s is not newer than %s: machines would not take it", version, previous)
+	}
+	if exists(filepath.Join(root, "build/release", version)) || tagTaken("v"+version) {
+		return fmt.Errorf("%s %s exists already", layer, version)
+	}
+	work = filepath.Join(root, "build", "publish-"+version)
+	if err := os.MkdirAll(work, 0o755); err != nil {
+		return err
+	}
+	say("%s %s, after %s; work and logs in %s", layer, version, or(previous, "no release"), work)
+
+	// 2. The release.
+	say("building the release")
+	release := filepath.Join(root, "build/release", version)
+	if layer == "clinux" {
+		err = run("release.log", true, nil, root, filepath.Join(root, "scripts/gos.sh"), filepath.Join(root, "scripts/release.gos"), version, channel)
+	} else {
+		args := []string{filepath.Join(alinux, "scripts/release.gos")}
+		if layer == "blinux" {
+			args = append(args, "--layer", "blinux")
+		}
+		err = run("release.log", true, []string{"BLINUX=" + folder("blinux")}, alinux, filepath.Join(alinux, "scripts/gos.sh"), append(args, version, channel)...)
+	}
+	if err != nil {
+		return err
+	}
+	name := layer + "-" + version + "-x86_64"
+	iso := filepath.Join(release, name+".iso")
+
+	// 3. The new image in machines.
+	say("testing the image in virtual machines")
+	check := filepath.Join(alinux, "scripts/qemu-release-check.gos")
+	gos := filepath.Join(alinux, "scripts/gos.sh")
+	tests := []func() error{func() error {
+		return run("check-install.log", true, nil, alinux, gos, check, "--phase", "install", "--iso", iso, "--out", filepath.Join(work, "vm-new"), "--channel", channel, "--stop")
+	}}
+	if layer == "clinux" {
+		desktop := filepath.Join(root, "scripts/qemu-desktop-test.gos")
+		cgos := filepath.Join(root, "scripts/gos.sh")
+		tests = append(tests, func() error {
+			return run("desktop.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-desktop"), "--only", "install,check,login,painted,session,app_katalog,terminal")
+		}, func() error {
+			return run("installer-graphics.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-graphics"), "--card", "vga", "--disk", "plain", "--only", "installer_graphics,check,login")
+		})
+	}
+	if err := together(tests); err != nil {
+		return err
+	}
+
+	// 4. The zip in parts.
+	say("packing the image")
+	share := filepath.Join(work, "share")
+	if err := os.MkdirAll(share, 0o755); err != nil {
+		return err
+	}
+	if err := run("pack.log", true, nil, release, "zip", "-s", "1500m", filepath.Join(share, name+".zip"), name+".iso"); err != nil {
+		return err
+	}
+	sum, err := output(release, "sha256sum", name+".iso")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(share, name+".iso.sha256"), []byte(sum+"\n"), 0o644); err != nil {
+		return err
+	}
+	unpacked := filepath.Join(work, "zipcheck")
+	os.MkdirAll(unpacked, 0o755)
+	if err := run("pack.log", true, nil, unpacked, "7z", "x", "-y", filepath.Join(share, name+".zip")); err != nil {
+		return err
+	}
+	if err := run("pack.log", false, nil, unpacked, "sha256sum", "-c", filepath.Join(share, name+".iso.sha256")); err != nil {
+		return fmt.Errorf("the zip does not give the image back: %w", err)
+	}
+	os.RemoveAll(unpacked)
+	parts, _ := filepath.Glob(filepath.Join(share, name+".*"))
+
+	// 5. The draft.
+	say("uploading the draft release")
+	head, _ := output(root, "git", "rev-parse", "HEAD")
+	notes := filepath.Join(work, "notes.md")
+	if err := os.WriteFile(notes, []byte(releaseNotes(previous, trees, folder)), 0o644); err != nil {
+		return err
+	}
+	if err := run("upload.log", false, nil, share, "gh", append([]string{"release", "create", "v" + version, "-R", repo, "--draft", "--target", head,
+		"--title", layer + " " + version + " (beta)", "--notes-file", notes}, parts...)...); err != nil {
+		return err
+	}
+	if err := sameSizes("v"+version, parts); err != nil {
+		return err
+	}
+
+	// 6. The channel, keeping its index.
+	say("updating the channel")
+	before := filepath.Join(work, "channel-before")
+	os.MkdirAll(before, 0o755)
+	if err := run("channel.log", false, nil, before, "gh", "release", "download", "channel", "-R", repo, "-p", "system.*"); err != nil {
+		return fmt.Errorf("keeping the channel's index: %w", err)
+	}
+	files, _ := filepath.Glob(filepath.Join(release, "channel", "*"))
+	if err := run("channel.log", false, nil, root, "gh", append([]string{"release", "upload", "channel", "-R", repo, "--clobber"}, files...)...); err != nil {
+		return err
+	}
+	if err := sameSizes("channel", files); err != nil {
+		return err
+	}
+	restore := func(cause error) error {
+		old, _ := filepath.Glob(filepath.Join(before, "system.*"))
+		if err := run("channel.log", false, nil, before, "gh", append([]string{"release", "upload", "channel", "-R", repo, "--clobber"}, old...)...); err != nil {
+			return fmt.Errorf("%w; and the channel's index could NOT be put back: %v", cause, err)
+		}
+		return fmt.Errorf("%w; the channel's index is back to what it was, and the release stays a draft", cause)
+	}
+
+	// 7. The previous release, updated from GitHub.
+	if previous != "" {
+		say("updating a machine of %s from the channel", previous)
+		old, err := previousImage(previous)
+		if err != nil {
+			return restore(err)
+		}
+		out := filepath.Join(work, "vm-update")
+		if err := run("check-update.log", true, nil, alinux, gos, check, "--phase", "install", "--iso", old, "--out", out, "--channel", channel); err != nil {
+			stopMachine(out)
+			return restore(err)
+		}
+		if err := run("check-update.log", true, nil, alinux, gos, check, "--phase", "update", "--out", out, "--channel", channel, "--want", version, "--stop"); err != nil {
+			stopMachine(out)
+			return restore(err)
+		}
+	}
+
+	// 8. Public.
+	if err := run("upload.log", false, nil, root, "gh", "release", "edit", "v"+version, "-R", repo, "--draft=false", "--latest"); err != nil {
+		return err
+	}
+	for _, f := range []string{"vm-new", "vm-desktop", "vm-graphics", "vm-update", "share", "channel-before", "previous"} {
+		os.RemoveAll(filepath.Join(work, f))
+	}
+	say("published: https://github.com/%s/releases/tag/v%s", repo, version)
+	say("machines that follow %s get it with: sudo system-update", channel)
+	return nil
+}
+
+// together runs tests at once and returns the first failure.
+func together(tests []func() error) error {
+	var wg sync.WaitGroup
+	errs := make([]error, len(tests))
+	for i, t := range tests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = t()
+		}()
+		time.Sleep(30 * time.Second) // machines start one after another
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+func or(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a
+}
+
+func tagTaken(tag string) bool {
+	return exec.Command("gh", "release", "view", tag, "-R", repo).Run() == nil
+}
+
+// nextVersion is today's date, or with .1, .2 … when that is taken or not newer than the
+// previous release.
+func nextVersion(day, previous string) string {
+	v := day
+	for i := 1; exists(filepath.Join(root, "build/release", v)) || tagTaken("v"+v) || (previous != "" && newer(v, previous) <= 0); i++ {
+		v = fmt.Sprintf("%s.%d", day, i)
+	}
+	return v
+}
+
+// newer compares dotted versions of numbers, as pacman does them: below, at or above 0.
+func newer(a, b string) int {
+	x, y := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < max(len(x), len(y)); i++ {
+		if i >= len(x) {
+			return -1
+		}
+		if i >= len(y) {
+			return 1
+		}
+		var p, q int
+		fmt.Sscan(x[i], &p)
+		fmt.Sscan(y[i], &q)
+		if p != q {
+			return p - q
+		}
+	}
+	return 0
+}
+
+// sameSizes checks that a release on GitHub has every file at its size here.
+func sameSizes(tag string, files []string) error {
+	out, err := output(root, "gh", "release", "view", tag, "-R", repo, "--json", "assets")
+	if err != nil {
+		return err
+	}
+	var r struct {
+		Assets []struct {
+			Name string
+			Size int64
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		return err
+	}
+	sizes := map[string]int64{}
+	for _, a := range r.Assets {
+		sizes[a.Name] = a.Size
+	}
+	for _, f := range files {
+		info, err := os.Stat(f) // follows the index's links, as the upload does
+		if err != nil {
+			return err
+		}
+		if sizes[filepath.Base(f)] != info.Size() {
+			return fmt.Errorf("%s on GitHub is %d bytes, here %d", filepath.Base(f), sizes[filepath.Base(f)], info.Size())
+		}
+	}
+	return nil
+}
+
+// previousImage is the previous release's image: built here, or downloaded.
+func previousImage(previous string) (string, error) {
+	name := layer + "-" + previous + "-x86_64"
+	local := filepath.Join(root, "build/release", previous, name+".iso")
+	if exists(local) {
+		return local, nil
+	}
+	dir := filepath.Join(work, "previous")
+	os.MkdirAll(dir, 0o755)
+	if err := run("previous.log", false, nil, dir, "gh", "release", "download", "v"+previous, "-R", repo); err != nil {
+		return "", err
+	}
+	if err := run("previous.log", true, nil, dir, "7z", "x", "-y", name+".zip"); err != nil {
+		return "", err
+	}
+	if err := run("previous.log", false, nil, dir, "sha256sum", "-c", name+".iso.sha256"); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, name+".iso"), nil
+}
+
+// stopMachine stops a test machine that a failure left running.
+func stopMachine(out string) {
+	b, err := os.ReadFile(filepath.Join(out, "qemu.pid"))
+	if err != nil {
+		return
+	}
+	pid := strings.TrimSpace(string(b))
+	if cmd, err := os.ReadFile("/proc/" + pid + "/cmdline"); err == nil && strings.Contains(string(cmd), out) {
+		exec.Command("kill", pid).Run()
+	}
+}
+
+// releaseNotes are the previous release's notes for this version, under the changes
+// since it: the commits of each repository the layer is made of.
+func releaseNotes(previous string, trees []string, folder func(string) string) string {
+	body := ""
+	since := ""
+	if previous != "" {
+		body, _ = output(root, "gh", "release", "view", "v"+previous, "-R", repo, "--json", "body", "--jq", ".body")
+		since, _ = output(root, "gh", "release", "view", "v"+previous, "-R", repo, "--json", "createdAt", "--jq", ".createdAt")
+		// The previous changes are not this release's.
+		if i := strings.Index(body, "## Changes since"); i >= 0 {
+			rest := body[i+len("## Changes since"):]
+			if j := strings.Index(rest, "\n## "); j >= 0 {
+				body = body[:i] + rest[j+1:]
+			} else {
+				body = body[:i]
+			}
+		}
+		body = strings.ReplaceAll(body, previous, version)
+	}
+	var changes strings.Builder
+	if since != "" {
+		fmt.Fprintf(&changes, "## Changes since %s\n\n", previous)
+		for _, t := range trees {
+			log, _ := output(folder(t), "git", "log", "--since", since, "--no-merges", "--format=%s")
+			lines := bufio.NewScanner(strings.NewReader(log))
+			first := true
+			for lines.Scan() {
+				if strings.HasPrefix(lines.Text(), "readme:") {
+					continue
+				}
+				if first {
+					fmt.Fprintf(&changes, "%s:\n", t)
+					first = false
+				}
+				fmt.Fprintf(&changes, "- %s\n", lines.Text())
+			}
+			if !first {
+				changes.WriteString("\n")
+			}
+		}
+	}
+	if body == "" {
+		body = "**Beta.** " + layer + " " + version + ".\n"
+	}
+	// The changes go after the first paragraph, which says what the layer is.
+	if i := strings.Index(body, "\n\n"); i >= 0 && changes.Len() > 0 {
+		return body[:i+2] + changes.String() + body[i+2:]
+	}
+	return body + "\n" + changes.String()
+}

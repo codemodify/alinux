@@ -1,0 +1,103 @@
+#!/usr/bin/env gos
+
+// Checks a release in a virtual machine, as the people who install it will use it.
+//
+//	scripts/gos.sh scripts/qemu-release-check.gos --phase install --iso IMAGE --out FOLDER --channel URL
+//	scripts/gos.sh scripts/qemu-release-check.gos --phase update --out FOLDER --channel URL --want VERSION
+//
+// install makes a machine from the image, installs it with the terminal installer's
+// program (any layer's or spinoff's image has it) and checks, after a restart, that the
+// machine follows the update channel URL. update runs system-update on that machine,
+// restarts it, and checks that it runs the release VERSION (system-update's own package)
+// and that its updates are confirmed; --stop stops the machine afterwards. The machine
+// reaches the internet: the channel is the real one. Needs KVM; one VM, 4 GiB.
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../tests/vm"
+)
+
+func main() {
+	phase := flag.String("phase", "", "install or update")
+	iso := flag.String("iso", "", "the release's installer image (install)")
+	out := flag.String("out", "", "the machine's folder: new for install")
+	channel := flag.String("channel", "", "the update channel the machine must follow")
+	want := flag.String("want", "", "the release the update must bring (update)")
+	stop := flag.Bool("stop", false, "stop the machine at the end")
+	flag.Parse()
+	if *out == "" || *channel == "" || (*phase == "install" && *iso == "") || (*phase == "update" && *want == "") || (*phase != "install" && *phase != "update") {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	m, err := vm.New(*out, filepath.Dir(filepath.Dir(script)))
+	check(err)
+	guest := func(what, script string, data []byte, timeout time.Duration) string {
+		fmt.Println("release-check:", what)
+		o, err := m.Guest(script, data, timeout)
+		if err != nil {
+			fail(fmt.Sprintf("%s: %v\n%s", what, err, strings.TrimSpace(o)))
+		}
+		return strings.TrimSpace(o)
+	}
+	restart := func() {
+		check(m.Stop())
+		check(m.Start(false))
+		check(m.Wait(10 * time.Minute))
+	}
+	if *phase == "install" {
+		check(m.Create(*iso, "64G", "4G", 4))
+		check(m.Wait(10 * time.Minute))
+		secret := make([]byte, 18)
+		rand.Read(secret)
+		guest("install", "system-install --disk /dev/vda --user tester --yes --password-stdin >/var/tmp/install.log 2>&1 || { tail -30 /var/tmp/install.log; exit 1; }",
+			[]byte(base64.RawURLEncoding.EncodeToString(secret)+"\n"), time.Hour)
+		restart()
+	} else if !m.Running() {
+		check(m.Start(false))
+		check(m.Wait(10 * time.Minute))
+	}
+	// The system's definition names its channel: a spinoff's distro.json, or a layer's
+	// source-LAYER.json.
+	follows := guest("the channel it follows", "cat /usr/lib/system-update/distro.json /usr/lib/system-update/source-*.json 2>/dev/null | grep -o '\"url\": *\"[^\"]*\"' | head -1", nil, time.Minute)
+	if !strings.Contains(follows, `"`+strings.TrimSuffix(*channel, "/")+`"`) {
+		fail("the machine follows " + follows + ", not " + *channel)
+	}
+	if *phase == "update" {
+		guest("update from the channel", "timeout 3000 system-update --yes >/var/tmp/update.log 2>&1 || { tail -30 /var/tmp/update.log; exit 1; }", nil, time.Hour)
+		restart()
+		got := guest("the release it runs", "pacman -Q system-update | cut -d' ' -f2 | sed 's/-[0-9]*$//'", nil, time.Minute)
+		if got != *want {
+			fail("after the update the machine runs " + got + ", not " + *want)
+		}
+		time.Sleep(90 * time.Second) // the health checks confirm a new system
+		status := guest("its state", "system-update status", nil, time.Minute)
+		if strings.Contains(status, "failed") || strings.Contains(status, "Next boot") {
+			fail("not confirmed:\n" + status)
+		}
+	}
+	if *stop {
+		m.Stop()
+	}
+	fmt.Println("release-check: passed")
+}
+
+func check(err error) {
+	if err != nil {
+		fail(err.Error())
+	}
+}
+
+func fail(s string) {
+	fmt.Fprintln(os.Stderr, "release-check:", s)
+	os.Exit(1)
+}
