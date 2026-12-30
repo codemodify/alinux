@@ -35,7 +35,7 @@ func verifyNonce() string {
 // kernel is not tried here: the boot counter does that on the real machine, which
 // returns to this system if the new one does not start.
 func verifyContainer(s Store, i Installation, d *Deployment, work string) (result error) {
-	dev, err := resolvePartition(i, d.PartUUID)
+	dev, err := coreDevice(i, *d)
 	if err != nil {
 		return err
 	}

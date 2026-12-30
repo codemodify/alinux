@@ -1,0 +1,363 @@
+#!/usr/bin/env gos
+
+// system-convert on blinux, end to end, in a disposable QEMU machine: blinux is
+// installed and given files, then changed into the layer on a second installer image
+// (clinux), whose system copies are bigger, with one restart. The person's files are
+// compared by checksum afterwards, the old blinux must be gone once the new system has
+// passed its checks, and its slot must have become the new system's other one.
+//
+//	scripts/qemu-layer-e2e.gos --iso ../blinux/build/out/blinux-*.iso \
+//	    --to ../clinux/build/release-image/clinux-*.iso --out build/layer-e2e \
+//	    [--encrypt] [--cut-offline SECONDS] [--fail]
+//
+// --encrypt installs blinux with its data partition locked: the restart's step must
+// run after the lock is opened. --cut-offline cuts the power that many seconds into
+// the restart's steps. --fail gives the new system a failing check: blinux must start
+// again, with the bigger slot kept; a second try then needs no restart's step.
+
+package main
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/codemodify/alinux/tests/vm@../tests/vm"
+)
+
+var (
+	iso     = flag.String("iso", "", "blinux's installer image")
+	to      = flag.String("to", "", "the installer image of the layer to change to")
+	out     = flag.String("out", "", "a new folder")
+	encrypt = flag.Bool("encrypt", false, "lock blinux's data partition")
+	cut     = flag.Int("cut-offline", 0, "seconds into the restart's steps to cut the power; 0: no cut")
+	fail    = flag.Bool("fail", false, "the new system fails its checks: blinux must stay")
+	keep    = flag.Bool("keep", false, "leave the VM running")
+	alinx   string
+)
+
+const user = "layer-test"
+
+func main() {
+	flag.Parse()
+	if *iso == "" || *out == "" || *to == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	script, _ := filepath.Abs(os.Args[0])
+	alinx = filepath.Dir(filepath.Dir(script))
+	image, err := filepath.Abs(*to)
+	check(err)
+	machine, err := vm.New(*out, alinx)
+	check(err)
+	// The layer's installer image is a second disk, as a USB stick is.
+	machine.BeforeStart = func(c *vm.Config) {
+		c.Devices = []string{"-drive", "if=none,id=to0,format=raw,readonly=on,file=" + image, "-device", "virtio-blk-pci,drive=to0"}
+	}
+	t := &test{vm: machine}
+	current = machine
+	err = t.run()
+	if !*keep {
+		machine.Stop()
+	}
+	check(err)
+	note("passed")
+}
+
+type test struct{ vm *vm.VM }
+
+func note(text string) { fmt.Println("layer-e2e:", text) }
+
+// current is stopped when a check fails, unless --keep.
+var current *vm.VM
+
+func check(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "layer-e2e:", err)
+		if current != nil && !*keep {
+			current.Stop()
+		}
+		os.Exit(1)
+	}
+}
+
+func (t *test) must(script string, timeout time.Duration) string {
+	out, err := t.vm.Guest(script, nil, timeout)
+	if err != nil {
+		check(fmt.Errorf("%s: %w: %s", firstLine(script), err, out))
+	}
+	return strings.TrimSpace(out)
+}
+
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
+}
+
+// restart restarts the machine and waits for the system it starts next.
+func (t *test) restart(timeout time.Duration) error {
+	if err := t.vm.Reboot(); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for time.Now().Before(deadline) {
+		if _, err := t.vm.QGA("guest-ping", nil); err != nil {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	return t.vm.Wait(timeout)
+}
+
+// The system that answers: blinux, clinux. A layer on blinux has a definition;
+// blinux has only its layer file, which a layer on it has too.
+const whichSystem = `if [ -e /usr/lib/system-update/distro.json ]; then sed -n 's/.*"id": *"\([^"]*\)".*/\1/p' /usr/lib/system-update/distro.json | head -1; else cat /usr/lib/system-update/layer; fi`
+
+func (t *test) running() string { return t.must(whichSystem, time.Minute) }
+
+func (t *test) sums(when string) {
+	out := t.must("cd / && sha256sum --quiet -c /system-data/layer-test/sums.data 2>&1 | tail -5; echo rc=${PIPESTATUS[0]} files=$(wc -l < /system-data/layer-test/sums.data)", 30*time.Minute)
+	if !strings.Contains(out, "rc=0 ") {
+		check(fmt.Errorf("%s: files differ: %s", when, out))
+	}
+	note(when + ": every file matches (" + out[strings.Index(out, "files="):] + ")")
+}
+
+// overlay puts this checkout's system-convert and start-up step over blinux's own,
+// which are read-only, until the next start.
+func (t *test) overlay() {
+	t.must(`set -e
+for f in /usr/bin/system-convert:/system-data/layer-test/system-convert /usr/lib/initcpio/install/system-convert:/system-data/layer-test/install-system-convert /usr/lib/initcpio/hooks/system-convert:/system-data/layer-test/hooks-system-convert; do
+  findmnt -n "${f%%:*}" >/dev/null || mount --bind "${f#*:}" "${f%%:*}"
+done`, time.Minute)
+}
+
+func (t *test) run() error {
+	secret := make([]byte, 18)
+	rand.Read(secret)
+	password := base64.RawURLEncoding.EncodeToString(secret)
+	if *encrypt {
+		t.vm.OnPassword = func() { t.vm.Type(password + "\n") }
+	}
+
+	note("install blinux")
+	if err := t.vm.Create(*iso, "40G", "4G", 4); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(7 * time.Minute); err != nil {
+		return err
+	}
+	install := "system-install --disk /dev/vda --user " + user + " --yes --password-stdin"
+	if *encrypt {
+		install += " --encrypt"
+	}
+	if _, err := t.vm.Guest(install+" >/tmp/install.log 2>&1", []byte(password+"\n"), time.Hour); err != nil {
+		return err
+	}
+	if err := t.vm.Stop(); err != nil {
+		return err
+	}
+	if err := t.vm.Start(false); err != nil {
+		return err
+	}
+	if err := t.vm.Wait(10 * time.Minute); err != nil {
+		return err
+	}
+	if r := t.running(); r != "blinux" {
+		return fmt.Errorf("the installation started %q, not blinux", r)
+	}
+	t.must("for i in $(seq 1 120); do [ -e /run/system-update/healthy ] && exit 0; sleep 5; done; exit 1", 15*time.Minute)
+
+	note("this system-convert and system-update, built now, into blinux")
+	t.must("mkdir -p /system-data/layer-test", time.Minute)
+	for _, cmd := range []string{"system-convert", "system-update"} {
+		bin := filepath.Join(t.vm.Out, cmd)
+		build := exec.Command("go", "build", "-o", bin, "./cmd/"+cmd)
+		build.Dir = filepath.Join(alinx, "updater")
+		build.Env = append(os.Environ(), "CGO_ENABLED=0", "GOPROXY=off", "GOWORK=off")
+		if b, err := build.CombinedOutput(); err != nil {
+			return fmt.Errorf("building %s: %w: %s", cmd, err, b)
+		}
+		if err := t.vm.Upload(bin, "/system-data/layer-test/"+cmd); err != nil {
+			return err
+		}
+	}
+	for _, kind := range []string{"install", "hooks"} {
+		if err := t.vm.Upload(filepath.Join(alinx, "updater/initcpio", kind, "system-convert"), "/system-data/layer-test/"+kind+"-system-convert"); err != nil {
+			return err
+		}
+	}
+	t.must("chmod 755 /system-data/layer-test/system-convert /system-data/layer-test/system-update /system-data/layer-test/*-system-convert", time.Minute)
+	t.overlay()
+
+	note("files of the person's, with their checksums")
+	t.must(`set -e
+h=/home/`+user+`
+cp -a /usr/share/doc $h/doc 2>/dev/null || cp -a /usr/share/licenses $h/doc
+for i in $(seq 1 30); do head -c $((RANDOM*8000)) /dev/urandom > $h/big$i; done
+for i in $(seq 1 2000); do mkdir -p $h/d$((i%200)); head -c $((RANDOM%9000)) /dev/urandom > $h/d$((i%200))/f$i; done
+for i in $(seq 1 30 2); do rm -f $h/big$i; done
+ln $h/big2 $h/big2-link; chown -R `+user+`: $h
+mkdir -p /srv/site && head -c 100000 /dev/urandom > /srv/site/data
+hostnamectl hostname layer-e2e
+sync
+cd / && find ./home ./srv -xdev -type f -print0 | sort -z | xargs -0 sha256sum > /system-data/layer-test/sums.data
+cp /system-data/layer-test/sums.data /home/
+cat /etc/machine-id > /home/machine-id.before
+lsblk -n -o NAME,SIZE,PARTLABEL /dev/vda; df -h /system-data | tail -1`, 20*time.Minute)
+
+	note("the plan, before anything changes")
+	plan := t.must("system-convert --image /dev/vdb 2>&1", 20*time.Minute)
+	fmt.Println(plan)
+	if !strings.Contains(plan, "Nothing has changed") {
+		return fmt.Errorf("the plan did not stop before changing anything")
+	}
+
+	note("the change, while blinux runs")
+	fmt.Println(t.must("system-convert --image /dev/vdb --yes > /system-data/layer-test/convert.log 2>&1; rc=$?; tail -15 /system-data/layer-test/convert.log; exit $rc", 2*time.Hour))
+	t.sums("after the part before the restart, on blinux")
+	note(t.must("system-convert status; head -1 /boot/loader/loader.conf; ls /boot/loader/entries", time.Minute))
+
+	// The image's system-update is the installer image's; the new system's first start
+	// needs this one, which finishes the change, as an image built from it has.
+	t.must(`set -e
+mkdir -p /run/img && mount -o loop /system-data/.system-layer/system.img /run/img
+install -m755 /system-data/layer-test/system-update /run/img/usr/bin/system-update
+`+failing()+`umount /run/img
+hash=$(sha256sum /system-data/.system-layer/system.img | cut -d' ' -f1)
+sed -i "s/\"image_hash\": *\"[0-9a-f]*\"/\"image_hash\": \"$hash\"/" /boot/system-convert/layer.json
+grep -q "$hash" /boot/system-convert/layer.json`, 10*time.Minute)
+
+	note("the restart")
+	if *cut > 0 {
+		if err := t.vm.Reboot(); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(*cut) * time.Second)
+		log, _ := os.ReadFile(filepath.Join(t.vm.Out, "serial-disk.log"))
+		lines := strings.Split(strings.TrimSpace(string(log)), "\n")
+		note(fmt.Sprintf("the power cut, %d s in, at: %s", *cut, lines[len(lines)-1]))
+		if _, err := t.vm.QMP("quit", nil); err != nil {
+			return err
+		}
+		for t.vm.Running() {
+			time.Sleep(200 * time.Millisecond)
+		}
+		if err := t.vm.Start(false); err != nil {
+			return err
+		}
+		if err := t.vm.Wait(45 * time.Minute); err != nil {
+			return err
+		}
+	} else if err := t.restart(45 * time.Minute); err != nil {
+		return err
+	}
+	if *fail {
+		if err := t.kept(); err != nil {
+			return err
+		}
+		return t.again()
+	}
+	return t.changed()
+}
+
+func failing() string {
+	if !*fail {
+		return ""
+	}
+	note("the new system is given a failing check")
+	return "printf '#!/bin/sh\\necho deliberate test failure\\nexit 1\\n' > /run/img/usr/lib/system-update/health.d/50-test-failure\nchmod 755 /run/img/usr/lib/system-update/health.d/50-test-failure\n"
+}
+
+// changed checks the new system after its first start.
+func (t *test) changed() error {
+	if r := t.running(); r != "clinux" {
+		return fmt.Errorf("%s started, not the new system: %s", r, t.must("cat /boot/system-convert/layer.json 2>&1", time.Minute))
+	}
+	note("the new system runs: " + t.must("findmnt -n -o SOURCE,PARTLABEL /", time.Minute))
+	// Its health check confirms it, deletes blinux and joins the slots.
+	t.must("for i in $(seq 1 120); do [ -e /run/system-update/healthy ] && exit 0; sleep 5; done; systemctl status system-update-health.service; exit 1", 15*time.Minute)
+	// blinux's 4 GiB slot and the 4 GiB its other one left when it moved.
+	note(t.must(`set -e
+lsblk -n -b -o NAME,SIZE,PARTLABEL /dev/vda
+head -1 /boot/loader/loader.conf
+grep -q '"phase": *"finished"' /boot/system-convert/layer.json || { cat /boot/system-convert/layer.json; exit 1; }
+test ! -e /system-data/.system-layer || { echo "the change's work folder is still there"; exit 1; }
+test ! -e /boot/system-convert/convert.efi || { echo "the change's start-up image is still there"; exit 1; }
+for l in system-a system-b; do s=$(lsblk -n -b -o SIZE,PARTLABEL /dev/vda | awk -v l=$l '$2==l {print $1}'); test "$s" -ge $((6<<30)) || { echo "$l is $s bytes"; exit 1; }; done
+other=$(lsblk -n -b -o SIZE,PARTLABEL,MOUNTPOINTS /dev/vda | awk '$2 ~ /^system-[ab]$/ && $3 == "" {print $1}')
+test "$other" -ge $((8<<30)) || { echo "the other slot is $other bytes"; exit 1; }
+system-update status | head -6
+! system-update status | grep -q Fallback || { echo "blinux is still a fallback"; exit 1; }
+cat /system-data/update/converted.json`, 5*time.Minute))
+	t.sums("the person's files, after the change")
+	note(t.must(`set -e
+test "$(cat /proc/sys/kernel/hostname)" = layer-e2e
+test "$(cat /etc/machine-id)" = "$(cat /home/machine-id.before)"
+id `+user+` | grep -q wheel
+runuser -u `+user+` -- test -w /home/`+user+`
+echo "name, identity, account and home kept"`, 5*time.Minute))
+	note("the change lasts: the next start is the new system again")
+	if err := t.restart(10 * time.Minute); err != nil {
+		return err
+	}
+	if r := t.running(); r != "clinux" {
+		return fmt.Errorf("%s started after the change was confirmed", r)
+	}
+	return nil
+}
+
+// kept checks that a new system that failed its checks did not stay.
+func (t *test) kept() error {
+	r := ""
+	for deadline := time.Now().Add(20 * time.Minute); time.Now().Before(deadline); time.Sleep(10 * time.Second) {
+		out, err := t.vm.Guest(whichSystem, nil, time.Minute)
+		if err != nil {
+			t.vm.Wait(10 * time.Minute)
+			continue
+		}
+		if r = strings.TrimSpace(out); r == "blinux" {
+			break
+		}
+	}
+	if r != "blinux" {
+		return fmt.Errorf("after the failed check, %s runs, not blinux", r)
+	}
+	t.must("for i in $(seq 1 120); do [ -e /run/system-update/healthy ] && exit 0; sleep 5; done; exit 1", 15*time.Minute)
+	t.overlay()
+	status := t.must("system-convert status; head -1 /boot/loader/loader.conf; lsblk -n -o NAME,SIZE,PARTLABEL /dev/vda; system-update status | head -5", time.Minute)
+	note("blinux runs again: " + status)
+	if !strings.Contains(status, "did not pass") {
+		return fmt.Errorf("the change is not shown as not passed")
+	}
+	t.sums("the person's files, on blinux again")
+	return nil
+}
+
+// again tries the change a second time, after a failed one: the bigger slot is there,
+// so it is an update from the image, with no restart's step.
+func (t *test) again() error {
+	note("the second try, which needs no restart's step")
+	plan := t.must("system-convert --image /dev/vdb --yes > /system-data/layer-test/convert2.log 2>&1; rc=$?; tail -12 /system-data/layer-test/convert2.log; exit $rc", 2*time.Hour)
+	fmt.Println(plan)
+	if strings.Contains(plan, "Making room") {
+		return fmt.Errorf("the second try made room again")
+	}
+	// The new system is in its slot already: this checkout's system-update goes in.
+	t.must(`set -e
+slot=$(sed -n 's/.*"slot": *"\([ab]\)".*/\1/p' /boot/system-convert/layer.json)
+dev=$(lsblk -n -p -o PATH,PARTLABEL /dev/vda | awk -v l=system-$slot '$2==l {print $1}')
+mkdir -p /run/img && mount $dev /run/img
+install -m755 /system-data/layer-test/system-update /run/img/usr/bin/system-update
+umount /run/img`, 10*time.Minute)
+	if err := t.restart(20 * time.Minute); err != nil {
+		return err
+	}
+	return t.changed()
+}

@@ -121,16 +121,17 @@ func ConvertMain(args []string) error {
 const convertUsage = `Usage: system-convert --image FILE [--yes]
        system-convert status
 
-Changes this alinux machine into the system on an installer image (blinux, or a
-layer on it such as clinux), keeping every file, account and setting.
+Changes this machine into the system on an installer image, keeping every file,
+account and setting: alinux into blinux or a layer on it such as clinux, and
+blinux into a layer on it.
 
   --image FILE  the installer image of the system to change to (its .iso file)
   --yes         go ahead after showing the plan; without it, only the plan is shown
 
 The machine keeps working while the room is made and the new system is built.
 It then needs one restart. The new system starts once on trial: if it passes its
-checks it stays and the old alinux is deleted; if not, the old alinux starts again
-and the change is undone. Only upgrades: there is no way back down afterwards.
+checks it stays and the old system is deleted; if not, the old system starts again.
+Only upgrades: there is no way back down afterwards.
 `
 
 // convertPlan is what the person is shown before anything changes.
@@ -177,9 +178,6 @@ func convertPrepare(args []string) error {
 		return fmt.Errorf("a change to %s is already under way (%s): see system-convert status", c.Name, c.Phase)
 	}
 	here, err := readDistro("/" + distroFile)
-	if err == nil && here.twoCopies() {
-		return fmt.Errorf("this machine already runs %s; system-convert changes alinux", here.Name)
-	}
 	src, err := openImage(*image)
 	if err != nil {
 		return err
@@ -188,6 +186,9 @@ func convertPrepare(args []string) error {
 	target, err := readDistro(filepath.Join(src.root, imageDistroFile))
 	if err != nil {
 		return fmt.Errorf("the image's system: %w", err)
+	}
+	if here.twoCopies() {
+		return layerPrepare(src, here, target, *yes)
 	}
 	if !target.twoCopies() {
 		return fmt.Errorf("the image installs %s, which is not an upgrade of alinux", target.Name)
@@ -473,6 +474,9 @@ func newPartUUID() string {
 }
 
 func convertStatus() error {
+	if exists(layerJournal) {
+		return layerStatus()
+	}
 	c, err := readConversion()
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Println("No change of system is under way.")

@@ -227,6 +227,18 @@ the old alinux is deleted. If it does not, or never finishes starting, the old a
 starts, and the next restart undoes the change: the partitions as they were, the file
 system grown back, every folder in its place.
 
+On blinux, `system-convert --image FILE` changes the machine into a layer on it, such
+as clinux. The new system is made by blinux's own update, from the packages on the
+image, checked in a container, and started on trial as any update is: if it does not
+pass, blinux starts again. A layer may need bigger system copies (clinux 6 GiB, blinux
+4). Then the update writes an image file instead of the next slot, while the end of the
+data partition is emptied, and one restart, through a one-time start-up image of
+blinux's own that runs once the data partition's lock is open, shrinks the data
+partition, makes the next slot again after it with the same partition id, and writes
+the image there. Once the new system passes, blinux is deleted, and its slot grows over
+the room the moved slot left beside it. A failed try keeps the bigger slot: the next
+try is a plain update from the image.
+
 ## Sandboxed apps
 
 An environment holds one or more apps with private data. Apps cannot change their

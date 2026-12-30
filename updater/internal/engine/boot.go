@@ -98,7 +98,7 @@ func publishTrial(s Store, i Installation, d Deployment) error {
 	if !d.startable() {
 		return errors.New("refusing activation without successful local verification")
 	}
-	dev, err := resolvePartition(i, d.PartUUID)
+	dev, err := coreDevice(i, d)
 	if err != nil {
 		return err
 	}
@@ -312,6 +312,7 @@ func health() error {
 	if err = reconcileBoot(s, &st); err != nil {
 		return err
 	}
+	layerSettle(s)
 	var d Deployment
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
@@ -338,6 +339,7 @@ func health() error {
 		if err = (firmwareSelection{}).setDefault(d.ID); err != nil {
 			return err
 		}
+		layerFinish(s)
 		return markBootHealthy(d.ID)
 	}
 	if !d.startable() {
@@ -374,6 +376,7 @@ func health() error {
 		return err
 	}
 	fmt.Println("deployment healthy and confirmed:", d.ID)
+	layerFinish(s)
 	return markBootHealthy(d.ID)
 }
 

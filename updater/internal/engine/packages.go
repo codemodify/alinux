@@ -458,7 +458,11 @@ func checkOwnPrograms(root string) error {
 }
 
 func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Deployment, work, intent string) error {
-	archives, err := acquire(work)
+	take := acquire
+	if changing != nil {
+		take = changing.archives
+	}
+	archives, err := take(work)
 	if err != nil {
 		return err
 	}
@@ -474,8 +478,12 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 		}
 		rejected = old.Packages
 	}
-	if err = checkPlan(selected.Packages, rejected, planned, compareVersions); err != nil {
-		return err
+	// A change to a layer takes the packages its image was made with, which may be
+	// older than some this system has had since.
+	if changing == nil {
+		if err = checkPlan(selected.Packages, rejected, planned, compareVersions); err != nil {
+			return err
+		}
 	}
 	if !reviewPlan(selected.Packages, planned) {
 		return errors.New("update declined; previous boot selection retained")
@@ -551,17 +559,27 @@ func prepareCore(s Store, st *State, i Installation, d *Deployment, selected Dep
 	if err = retireOldSlot(s, st, d.Slot); err != nil {
 		return err
 	}
-	dev, err := safeCoreDevice(s, *st, i, *d)
-	if err != nil {
-		return err
-	}
-	bytes, err := output("blockdev", "--getsize64", dev)
-	if err != nil {
-		return err
-	}
-	capacity, err := strconv.ParseInt(bytes, 10, 64)
-	if err != nil {
-		return err
+	var dev string
+	var capacity int64
+	if changing != nil && changing.core != "" {
+		// The slot is made again, bigger, at the restart: the image stands in for it.
+		dev = changing.core
+		info, err := os.Stat(dev)
+		if err != nil {
+			return err
+		}
+		capacity = info.Size()
+	} else {
+		if dev, err = safeCoreDevice(s, *st, i, *d); err != nil {
+			return err
+		}
+		bytes, err := output("blockdev", "--getsize64", dev)
+		if err != nil {
+			return err
+		}
+		if capacity, err = strconv.ParseInt(bytes, 10, 64); err != nil {
+			return err
+		}
 	}
 	size, err := output("du", "-sx", "--block-size=1", stage)
 	if err != nil {

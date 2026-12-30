@@ -379,6 +379,45 @@ func (s *state) findBusy() {
 			}
 		}
 	}
+	// A folder or file mounted elsewhere too (blinux's /home is its data partition's
+	// home/) keeps its inode: one made anew would leave that mount on the deleted one.
+	for _, mountpoint := range mountpoints() {
+		var st syscall.Stat_t
+		if syscall.Stat(mountpoint, &st) == nil && st.Dev == s.rootDev {
+			s.busy[st.Ino] = true
+		}
+	}
+}
+
+// mountpoints are where this process sees a file system mounted.
+func mountpoints() []string {
+	data, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return nil
+	}
+	var points []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if f := strings.Fields(line); len(f) > 4 {
+			points = append(points, unescapeMount(f[4]))
+		}
+	}
+	return points
+}
+
+// unescapeMount undoes mountinfo's octal escapes, such as \040 for a space.
+func unescapeMount(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			if n, err := strconv.ParseUint(s[i+1:i+4], 8, 8); err == nil {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
 
 func (s *state) skip(why, path string, err error) {

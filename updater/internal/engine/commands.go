@@ -406,6 +406,9 @@ func update(s Store, st State, intent string) (result error) {
 		return err
 	}
 	distro, err := readDistro("/" + distroFile)
+	if changing != nil {
+		distro = changing.distro
+	}
 	if err != nil {
 		return err
 	}
@@ -436,7 +439,9 @@ func update(s Store, st State, intent string) (result error) {
 	if err = s.save(st); err != nil {
 		return err
 	}
-	fmt.Println("The new system is ready. Restart when it suits you; the current one stays available.")
+	if changing == nil {
+		fmt.Println("The new system is ready. Restart when it suits you; the current one stays available.")
+	}
 	return nil
 }
 

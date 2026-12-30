@@ -45,6 +45,9 @@ func convertOffline() error {
 	if err := offlineMounts(); err != nil {
 		return err
 	}
+	if exists(layerJournal) {
+		return layerOffline()
+	}
 	c, err := readConversion()
 	if err != nil {
 		// Nothing to go on: start what the machine had.
