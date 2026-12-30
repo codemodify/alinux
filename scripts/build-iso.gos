@@ -457,7 +457,7 @@ Include = `+mirrorlist+`
 	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]*$`).MatchString(name) {
 		return fmt.Errorf("unusual name %q", name)
 	}
-	for _, file := range []string{"airootfs/etc/pacman.d/hooks/alinux-live-name.hook", "efiboot/loader/entries/01-alinux.conf", "airootfs/etc/motd"} {
+	for _, file := range []string{"airootfs/etc/pacman.d/hooks/alinux-live-name.hook", "efiboot/loader/entries/01-alinux.conf", "efiboot/loader/entries/02-basic-graphics.conf", "airootfs/etc/motd"} {
 		if err := rewrite(filepath.Join(profile, file), func(s string) string {
 			s = strings.ReplaceAll(s, "alinux installer", name+" installer")
 			return strings.ReplaceAll(s, `NAME=\"alinux\"`, `NAME=\"`+name+`\"`)

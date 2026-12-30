@@ -260,6 +260,13 @@ func install(args []string) error {
 	if err = writeHardwareList(filepath.Join(root, "system-data/state/etc-overrides", strings.TrimPrefix(hardwareList, "/etc/")), hardware); err != nil {
 		return err
 	}
+	// What the installer image found out about the machine for the system, such as the
+	// graphics driver that works on it, as files for /etc.
+	if _, err = os.Stat(foundEtc); err == nil {
+		if err = copyTree(foundEtc, filepath.Join(root, "system-data/state/etc-overrides")); err != nil {
+			return err
+		}
+	}
 	if err = copyTree("/usr/share/system-update/repository", filepath.Join(root, ownRepository)); err != nil {
 		return err
 	}

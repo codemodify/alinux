@@ -23,7 +23,9 @@ import (
 const (
 	// hardwareList is what the machine was last found to need. Updates read it.
 	hardwareList = "/etc/system-update.d/hardware.txt"
-	firmwareDir  = "/usr/lib/firmware"
+	// foundEtc holds files the installer image leaves for the installed system's /etc.
+	foundEtc    = "/run/system-install/etc"
+	firmwareDir = "/usr/lib/firmware"
 )
 
 // found is what system-config drivers says.
