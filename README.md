@@ -1,103 +1,124 @@
 # alinux
 
-Arch Linux, as close to it as possible, with the few tools that make it easy to
-install and keep: a settings tool, an update tool and an installer. For servers, cloud
-machines, containers, and as the base of the other layers.
+alinux is Arch Linux, kept as close to Arch as possible, with its own tools to install
+it, update it and change its settings. It is meant for servers, cloud machines and
+containers, and it is the base of blinux and clinux.
 
-| Layer | Adds | Repository |
+alinux is part of **Coda Linux**, a family of three distributions. Each one contains the
+one before it:
+
+| Distribution | What it is | For | Repository |
+|---|---|---|---|
+| **alinux** | Arch Linux, with tools to install, update and configure it | servers, cloud machines, containers | this one |
+| **blinux** | alinux, made hard to break: two system copies, sandboxed apps, encryption | machines used every day, from the terminal | [blinux](https://github.com/codemodify/blinux) |
+| **clinux** | blinux, with a graphical desktop | desktop PCs and laptops | [clinux](https://github.com/codemodify/clinux) |
+
+The tools in this repository serve all three.
+
+> Early version, for developers. It has been tested in virtual machines only. Do not
+> install it on a disk whose contents matter.
+
+## What an alinux machine has
+
+- **Disk:** a boot partition (`system-esp`, 512 MiB) and one system partition
+  (`system-root`).
+- **Updates:** `system-update` updates the system in place with pacman. The kernel that
+  ran before is kept, so a machine whose new kernel fails can start the old one once.
+- **Settings:** `system-config` changes every setting from the command line, in a
+  terminal window or in a web browser.
+
+## Components
+
+Each package below is built from this repository.
+
+| Package | Program | What it does |
 |---|---|---|
-| alinux | `system-config`, `system-update`, `system-installer` | this one |
-| blinux | sandboxes, two system copies checked in a VM, encryption, Secure Boot, hibernation, Go | [blinux](https://github.com/codemodify/blinux) |
-| clinux | the desktop, Terminal, App Katalog | [clinux](https://github.com/codemodify/clinux) |
+| `alinux` | | The complete alinux system: depends on everything else alinux installs |
+| `system-update` | `system-update` | Updates the system, shows what is installed (`status`), and goes back to the previous kernel or system (`back`) |
+| | `system-install` | Installs to a disk, from the command line or a script |
+| | `system-convert` | Changes an installed system into the next distribution in place, keeping all files: alinux into blinux or clinux, and blinux into clinux |
+| | initcpio hooks | Run at boot: `system-state` starts the right system copy and unlocks the data partition, `system-rootdir` starts a system kept in a folder, and `system-convert` does the offline part of a conversion |
+| `system-config` | `system-config` | Shows and changes settings from the command line ([docs/system-config.md](docs/system-config.md)) |
+| | `system-configd` | The service behind the settings: as root, it changes the machine's settings and decides who may; per user, it changes that person's own |
+| | `system-config-tui` | The settings in a terminal window |
+| | `system-config-wui` | The settings in a web browser |
+| | `system-firmware` | Lists the firmware the machine can update, finds new versions from LVFS (checking their signatures) and installs them at the next start |
+| | `system-fingerprint` | Fingerprint sign-in: finds the reader, keeps each person's fingers and answers the lock screen |
+| | `system-wired-auth` | Signs a network cable in to a company network (802.1X) |
+| | hardware rules | Name the drivers and firmware packages each kind of hardware needs (`hardware.d/`); updates add them when new hardware appears |
+| `system-installer` | `system-install-tui` | The installer, in a terminal. The installer image opens it by itself |
+| | `system-first-login` | Finishes an installation for each person at their first login |
+| `system-keyring` | | The keys that sign alinux's packages |
 
-The tools here serve every layer. Each partition and folder they manage carries the
-tool's name. alinux's disk is Arch's: a start-up partition (`system-esp`, 512 MiB) and one
-root (`system-root`). Updates change it in place with pacman, and the kernel that ran
-before stays, to start once with `system-update back` if the new one fails. blinux's disk
-has two system copies and a data partition (`system-a`, `system-b`, `system-data`).
+Two more tools live here because they serve the build and the tests:
 
-This is an early version for its developers. Do not install it on a disk whose
-contents matter. The design and its state are in [design.md](design.md).
-
-## Commands
-
-| Command | Purpose |
+| Tool | What it does |
 |---|---|
-| `system-config` | Show and change settings, see [docs/system-config.md](docs/system-config.md) |
-| `system-config-tui` | The same in a window |
-| `system-install-tui` | Install to a disk. The installer image opens it by itself |
-| `system-install` | Install to a disk from the command line or a script |
-| `sudo system-update` | Update. alinux: in place, with pacman. blinux: prepare a new system copy for the next restart |
-| `sudo system-update back` | alinux: start the previous kernel once. blinux: return to the previous system |
-| `system-update status` | Show the kernels or systems on this machine |
-| `sudo system-firmware list` | Show the firmware UEFI can update. Updates from the makers (LVFS) come once goframework can check their signatures (R999, R1000) |
-| `system-wired-auth@CARD` | Sign a cable card in to a company network (802.1X); Settings, Network starts it |
+| `scripts/build-iso.gos` | Builds the installer image of alinux, blinux, clinux or any distribution defined by one file ([distro-format.md](distro-format.md)) |
+| `tests/vm` | Starts and drives QEMU virtual machines for the tests |
 
-Extra Arch packages, such as drivers, are added with
-`system-config do updates add name=PACKAGE`. The next update builds them into the new system.
-
-## Layout
+## Folders
 
 | Folder | Contents |
 |---|---|
-| `updater/` | Install, update and boot selection |
-| `system-config/` | Settings: the engine, the Linux part, command line and window |
-| `installer/` | The installer window and command |
-| `packages/` | Arch packages in the system and on the installer image |
-| `packaging/` | How alinux's own software becomes pacman packages |
-| `iso/` | The installer image |
-| `scripts/` | Builds and VM tests |
+| `updater/` | `system-update`, `system-convert`, the initcpio hooks and the update services |
+| `system-config/` | `system-config` and its programs, and the hardware rules |
+| `installer/` | `system-install` and `system-install-tui` |
+| `packages/` | The Arch packages in the system and on the installer image |
+| `packaging/` | The PKGBUILD that turns this repository into the packages above |
+| `iso/` | The installer image's files |
+| `scripts/` | The image build and the VM tests, in Go Script |
+| `tests/vm/` | The VM helper the tests use |
+| `docs/` | Notes on `system-config` and on disk limits |
+
+The design, and where it stands, is in [design.md](design.md).
 
 ## Build and test
 
-Needs an Arch machine with `archiso` and Go. Nothing runs as root.
+You need an Arch machine with `archiso` and Go. Nothing runs as root.
 
 ```sh
 (cd updater && go vet ./... && go test -race ./...)
 (cd system-config && go vet ./... && go test -race ./...)
 (cd installer && go vet ./... && go test -race ./...)
 
-scripts/gos.sh scripts/build-iso.gos       # build/out/*.iso, from current Arch
+scripts/gos.sh scripts/build-iso.gos       # writes build/out/*.iso, from today's Arch
 ```
 
-The VM tests install an older Arch and update it, so their images use a past date.
-They are written in Go Script (`*.gos`): run them with [gos](https://github.com/codemodify/gos)
-at 85adf96 or later, which imports the machine helper, tests/vm, from this folder.
-alinux's own layout, in a 4G machine:
+`system-config` and `installer` use goframework from a local checkout: `$GOFRAMEWORK`,
+or `~/go/src/goframework.io`. `scripts/build-packages.gos` writes the `go.work` files for
+it.
+
+The VM tests are written in Go Script (`*.gos`). Run them with
+[gos](https://github.com/codemodify/gos) (85adf96 or later). They install an older Arch
+and update it, so they build images from a past date:
 
 ```sh
+# alinux: install, then update in place (a 4G VM)
 scripts/gos.sh scripts/build-iso.gos --arch-date 2026-11-22
 scripts/qemu-simple-e2e.gos --iso build/out/alinux-*.iso --out build/simple --update-date 2026-12-12
-```
 
-The two-copy layout, with a blinux image (`scripts/gos.sh ../blinux/scripts/build-iso.gos --arch-date
-2026-11-22`, output in blinux's build/out). Its machine takes 8G of memory (the update is checked
-in a container, not a machine): give the command at least 10G. `--encrypt --harden` adds the hard cases.
-
-```sh
+# blinux's two system copies, with a blinux image built in ../blinux (an 8G VM;
+# give the command at least 10G); --encrypt --harden adds the hard cases
 scripts/qemu-generation-e2e.gos --iso ../blinux/build/out/blinux-*.iso --out build/e2e \
   --layer ../blinux --system-date 2026-11-22 --update-date 2026-12-12
-```
 
-`--layer` names the layer that built the image: the test builds the update's packages with
-its scripts/build-packages, so the update keeps that layer's own packages.
-
-The settings test installs through the installer window, then changes settings from the
-command line and the window. It works with either image:
-
-```sh
+# settings, from the command line and the window, with either image
 scripts/qemu-settings-e2e.gos --iso build/out/*.iso --out build/settings
+
+# changing a system into the next one in place
+scripts/qemu-convert-e2e.gos --iso ALINUX_ISO --to BLINUX_ISO --out build/convert
+scripts/qemu-layer-e2e.gos --iso BLINUX_ISO --to CLINUX_ISO --out build/layer
 ```
 
-`system-config` and `installer` use goframework from a local checkout:
-`$GOFRAMEWORK`, or `~/go/src/goframework.io`. `scripts/build-packages.gos` writes the
-`go.work` files for it.
-
-A distribution built on alinux or blinux is one file, see [distro-format.md](distro-format.md).
-`scripts/build-iso.gos` and both VM tests accept it with `--distro`.
+## Signing
 
 The build signs packages with a development key that it creates in `.dev-key`. That
-folder is never committed, and the key is not meant for public releases.
-`ALINUX_SIGNING_HOME` names the GnuPG folder of another key, a release key, which
-the build then signs with; it never creates one there. Machines follow an update channel
-when the definition file names one (`source`).
+folder is never committed, and its key is not for public releases. To sign with a
+release key, point `ALINUX_SIGNING_HOME` at its GnuPG folder; the build never creates a
+key there. Machines follow an update channel when the distribution's file names one
+(`source`).
+
+## License
+
+[The Free License](license).
