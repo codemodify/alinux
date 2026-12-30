@@ -114,6 +114,8 @@ var layers = map[string]string{"alinux": "", "blinux": "alinux"}
 
 // readDistro reads a system's definition. Without one the system is a layer itself:
 // the one the file "layer" next to it names, written by that layer's package, or alinux.
+// A layer's release names its update channel in "source-LAYER.json" next to it: its
+// package has it on an installed system, and its installer image beside the "layer" file.
 func readDistro(path string) (Distro, error) {
 	text, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -125,6 +127,17 @@ func readDistro(path string) (Distro, error) {
 			return Distro{}, fmt.Errorf("%q is not a layer", id)
 		}
 		d := Distro{Format: 1, ID: id, Name: id, Parent: layers[id]}
+		if b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "source-"+id+".json")); err == nil {
+			dec := json.NewDecoder(bytes.NewReader(b))
+			dec.DisallowUnknownFields()
+			var source DistroSource
+			if err := dec.Decode(&source); err != nil {
+				return Distro{}, fmt.Errorf("%s's update channel: %w", id, err)
+			}
+			d.Source = &source
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return Distro{}, err
+		}
 		return d, d.complete()
 	}
 	if err != nil {

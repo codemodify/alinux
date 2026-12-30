@@ -26,6 +26,10 @@ package_alinux() {
   mapfile -t depends < <(sed 's/#.*//' "$ALINUX_SOURCE/packages/system.txt" | awk 'NF { print $1 }')
   depends+=(system-update system-keyring system-config system-installer)
   # A layer above (blinux) writes /usr/lib/system-update/layer; without it this is alinux.
+  # A release names alinux's update channel (scripts/release.gos).
+  if [[ -n ${ALINUX_CHANNEL_FILE:-} ]]; then
+    install -Dm644 "$ALINUX_CHANNEL_FILE" "$pkgdir/usr/lib/system-update/source-alinux.json"
+  fi
 }
 
 package_system-update() {

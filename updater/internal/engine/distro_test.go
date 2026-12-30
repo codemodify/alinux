@@ -132,3 +132,26 @@ func TestReleaseCertificate(t *testing.T) {
 		t.Fatal("a certificate from nowhere")
 	}
 }
+
+// A layer's release names its update channel beside the layer file.
+func TestLayerChannel(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "distro.json")
+	os.WriteFile(filepath.Join(dir, "layer"), []byte("blinux\n"), 0644)
+	key := strings.Repeat("AB", 20)
+	os.WriteFile(filepath.Join(dir, "source-alinux.json"), []byte(`{"url":"https://example.org/alinux","key":"`+key+`"}`), 0644)
+	d, err := readDistro(path)
+	if err != nil || d.Source != nil || d.server() != "file://"+ownRepository {
+		t.Fatal("blinux took alinux's channel:", d.Source, err)
+	}
+	os.WriteFile(filepath.Join(dir, "source-blinux.json"), []byte(`{"url":"https://github.com/codemodify/blinux/releases/download/channel","key":"`+key+`"}`), 0644)
+	if d, err = readDistro(path); err != nil || d.server() != "https://github.com/codemodify/blinux/releases/download/channel" || d.Source.Key != key {
+		t.Fatal(d.Source, err)
+	}
+	for _, bad := range []string{`{"url":"ftp://x","key":"` + key + `"}`, `{"url":"https://x","key":"short"}`, `{"url":"https://x","key":"` + key + `","more":1}`, `{`} {
+		os.WriteFile(filepath.Join(dir, "source-blinux.json"), []byte(bad), 0644)
+		if _, err = readDistro(path); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}

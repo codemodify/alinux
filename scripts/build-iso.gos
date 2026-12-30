@@ -423,6 +423,13 @@ Include = `+mirrorlist+`
 	if err := os.WriteFile(filepath.Join(share, "layer"), []byte(system+"\n"), 0o644); err != nil {
 		return err
 	}
+	// A layer's release: the update channel the machines it installs follow, as its
+	// package has it (ALINUX_CHANNEL_FILE, BLINUX_CHANNEL_FILE).
+	if file := os.Getenv(strings.ToUpper(system) + "_CHANNEL_FILE"); file != "" {
+		if err := copyFile(file, filepath.Join(share, "source-"+system+".json"), 0o644); err != nil {
+			return err
+		}
+	}
 	// The image carries the name of what it installs: the layer, or the spinoff's.
 	name := system
 	distroFile := filepath.Join(buildDir, "distro.json")
