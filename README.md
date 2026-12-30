@@ -18,6 +18,12 @@ The tools in this repository serve all three.
 > Early version, for developers. It has been tested in virtual machines only. Do not
 > install it on a disk whose contents matter.
 
+## Download, install, update
+
+alinux is in **beta**. Get the installer image from the [latest release](https://github.com/codemodify/alinux/releases/latest): download all of its `.zip` parts into one folder and open the `.zip` with 7-Zip, Keka, The Unarchiver or `7z x`. Write the ISO to a USB stick and start the PC from it, with Secure Boot off (beta builds are signed with a development key). It installs from a text installer. x86_64 PCs with UEFI.
+
+Installed machines update with `sudo system-update`, then a restart. Updates come from this repository's [update channel](https://github.com/codemodify/alinux/releases/tag/channel) and from Arch.
+
 ## What an alinux machine has
 
 - **Disk:** a boot partition (`system-esp`, 512 MiB) and one system partition
@@ -114,10 +120,21 @@ scripts/qemu-layer-e2e.gos --iso BLINUX_ISO --to CLINUX_ISO --out build/layer
 ## Signing
 
 The build signs packages with a development key that it creates in `.dev-key`. That
-folder is never committed, and its key is not for public releases. To sign with a
+folder is never committed. The beta releases are signed with it; releases after the beta
+will be signed with release keys that are published with them. To sign with a
 release key, point `ALINUX_SIGNING_HOME` at its GnuPG folder; the build never creates a
 key there. Machines follow an update channel when the distribution's file names one
 (`source`).
+
+## Releases
+
+```sh
+scripts/gos.sh scripts/release.gos [--layer blinux] VERSION CHANNEL_URL
+```
+
+makes `build/release/VERSION` (blinux's in blinux's folder): the update channel, to be
+published at CHANNEL_URL, the installer image, whose machines follow that channel, and
+signed checksums. clinux has its own release script.
 
 ## License
 
