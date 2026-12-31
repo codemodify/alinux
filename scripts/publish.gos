@@ -152,6 +152,8 @@ func publish(args []string) error {
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return err
 	}
+	// The tests leave their machines running; none outlives the run, passed or failed.
+	defer stopMachines(work)
 	say("%s %s, after %s; work and logs in %s", layer, version, or(previous, "no release"), work)
 
 	// 2. The release.
@@ -278,12 +280,47 @@ func publish(args []string) error {
 	if err := run("upload.log", false, nil, root, "gh", "release", "edit", "v"+version, "-R", repo, "--draft=false", "--latest"); err != nil {
 		return err
 	}
+	stopMachines(work)
 	for _, f := range []string{"vm-new", "vm-desktop", "vm-graphics", "vm-update", "share", "channel-before", "previous"} {
 		os.RemoveAll(filepath.Join(work, f))
 	}
 	say("published: https://github.com/%s/releases/tag/v%s", repo, version)
 	say("machines that follow %s get it with: sudo system-update", channel)
 	return nil
+}
+
+// stopMachines stops the virtual machines whose command line names a file in work: the
+// run's own, never another's. They are asked first, then killed after ten seconds.
+func stopMachines(work string) {
+	find := func() []int {
+		var found []int
+		entries, _ := os.ReadDir("/proc")
+		for _, e := range entries {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil {
+				continue
+			}
+			comm, _ := os.ReadFile("/proc/" + e.Name() + "/comm")
+			args, _ := os.ReadFile("/proc/" + e.Name() + "/cmdline")
+			if strings.HasPrefix(string(comm), "qemu-system") && strings.Contains(string(args), work+"/") {
+				found = append(found, pid)
+			}
+		}
+		return found
+	}
+	machines := find()
+	for _, pid := range machines {
+		syscall.Kill(pid, syscall.SIGTERM)
+	}
+	for i := 0; i < 20 && len(find()) > 0; i++ {
+		time.Sleep(500 * time.Millisecond)
+	}
+	for _, pid := range find() {
+		syscall.Kill(pid, syscall.SIGKILL)
+	}
+	if len(machines) > 0 {
+		say("stopped %d machines of this run", len(machines))
+	}
 }
 
 // together runs tests at once and returns the first failure.
