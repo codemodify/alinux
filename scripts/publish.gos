@@ -9,7 +9,7 @@
 //
 //  1. Checks: the work is committed and pushed (it never pushes), gh is signed in.
 //  2. Builds the release: the layer's release script (clinux's own for clinux).
-//  3. Tests the new image in virtual machines: installed with the installer's program,
+//  3. Tests the new image in virtual machines, one after another: installed with the installer's program,
 //     following the channel; for clinux also the desktop test and the installer's
 //     graphics fallback.
 //  4. Packs the image as a zip in 1.5 GB parts, and checks that 7-Zip gives the image back.
@@ -35,7 +35,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -190,7 +189,7 @@ func publish(args []string) error {
 			return run("installer-graphics.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-graphics"), "--card", "vga", "--disk", "plain", "--only", "installer_graphics,check,login")
 		})
 	}
-	if err := together(tests); err != nil {
+	if err := inTurn(tests); err != nil {
 		return err
 	}
 
@@ -323,21 +322,12 @@ func stopMachines(work string) {
 	}
 }
 
-// together runs tests at once and returns the first failure.
-func together(tests []func() error) error {
-	var wg sync.WaitGroup
-	errs := make([]error, len(tests))
-	for i, t := range tests {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			errs[i] = t()
-		}()
-		time.Sleep(30 * time.Second) // machines start one after another
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
+// inTurn runs the tests one after another and stops at the first failure. At once,
+// their machines (twelve processors) on a host that also runs other work starved one
+// another, and installs and guest agents timed out (2026-12-31).
+func inTurn(tests []func() error) error {
+	for _, t := range tests {
+		if err := t(); err != nil {
 			return err
 		}
 	}
