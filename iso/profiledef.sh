@@ -12,4 +12,6 @@ pacman_conf="pacman.conf"
 airootfs_image_type="squashfs"
 # The image is mostly packages that are already compressed.
 airootfs_image_tool_options=('-comp' 'zstd' '-b' '1M')
-file_permissions=()
+file_permissions=(
+  ["/usr/local/bin/system-install-logs"]="0:0:755"
+)

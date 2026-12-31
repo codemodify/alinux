@@ -1,0 +1,91 @@
+#!/bin/bash
+# system-install-logs keeps the installer image's logs on its own USB stick, so that
+# whoever tried it can plug the stick into any computer and copy them. It adds a
+# partition named CODA-LOGS (FAT32) in the free space after the image, once, and
+# writes the logs of each start in a folder of their own, every few seconds: a machine
+# that hangs and is switched off keeps them too. The image itself is never touched.
+# Nothing happens when the image is not on a stick of its own (a DVD, a virtual
+# machine's drive, Ventoy) or the stick has no room.
+#
+# For the beta every image has it on (the owner, 2026-12-31): turn it off by taking
+# system-install-logs.service out of iso/airootfs/etc/systemd/system/multi-user.target.wants.
+set -u
+label=CODA-LOGS
+mnt=/run/install-logs
+say() { echo "system-install-logs: $*"; }
+
+# The disk the image started from.
+source=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null) || { say "the image is not mounted from a disk"; exit 0; }
+case $(lsblk -dno TYPE "$source" 2>/dev/null) in
+  disk) disk=$source ;;
+  part) disk=/dev/$(lsblk -dno PKNAME "$source") ;;
+  *) say "the image is on $source, not on a stick: no logs kept there"; exit 0 ;;
+esac
+
+part() { lsblk -lnpo NAME,PARTLABEL "$disk" | awk -v l="$label" '$2 == l { print $1; exit }'; }
+logs=$(part)
+if [[ -z $logs ]]; then
+  # Only the image as written to the stick: its two partitions and nothing else.
+  if ! sgdisk -i 1 "$disk" | grep -q "Partition name: 'ISO9660'" || ! sgdisk -i 3 "$disk" | grep -q "does not exist"; then
+    say "$disk is not this image alone: no logs kept on it"
+    exit 0
+  fi
+  # The table's last copy goes to the end of the stick, then the logs take the rest.
+  sgdisk -e "$disk" >/dev/null || exit 0
+  start=$(sgdisk -F "$disk") end=$(sgdisk -E "$disk")
+  if ! [[ $start =~ ^[0-9]+$ && $end =~ ^[0-9]+$ ]] || ((start < 6000 || end - start < 262144)); then
+    say "no room for the logs on $disk"
+    exit 0
+  fi
+  sgdisk -n "3:$start:$end" -t 3:0700 -c "3:$label" "$disk" >/dev/null || exit 0
+  partx -a --nr 3 "$disk" 2>/dev/null
+  udevadm settle
+  logs=$(lsblk -lnpo NAME,PARTN "$disk" | awk '$2 == 3 { print $1; exit }')
+  [[ -n $logs ]] && mkfs.fat -F 32 -n "$label" "$logs" >/dev/null || { say "the logs' partition can not be made"; exit 0; }
+  say "made $logs for the logs"
+fi
+mkdir -p "$mnt"
+mount -t vfat -o flush,noatime "$logs" "$mnt" || { say "$logs does not mount"; exit 0; }
+
+name=$(. /etc/os-release 2>/dev/null; echo "${NAME:-installer}")
+dir="$mnt/logs/$(date +%Y-%m-%d_%H-%M-%S)_$(cut -c1-6 /proc/sys/kernel/random/boot_id)"
+mkdir -p "$dir"
+cat >"$mnt/README.txt" <<EOF
+Logs of the $name installer image, one folder for each time it started on a machine.
+Copy the folder of the start that went wrong and send it to whoever asked for it.
+They hold what the installer and the system said, and what the machine's hardware is.
+EOF
+say "the logs go to $label on $disk, folder logs/${dir##*/}"
+
+machine() {
+  {
+    echo "== image"; cat /usr/share/system-update/layer /etc/os-release 2>/dev/null; uname -a
+    echo "== started with"; cat /proc/cmdline
+    echo "== PCI"; lspci -nnk
+    echo "== USB"; lsusb
+    echo "== graphics"
+    for c in /sys/class/drm/card*; do
+      [[ -e $c/status ]] && echo "${c##*/}: $(cat "$c/status")"
+      [[ -e $c/device/boot_vga ]] && echo "${c##*/}: boot_vga $(cat "$c/device/boot_vga") driver $(basename "$(readlink "$c/device/driver")")"
+    done
+    echo "== modules"; lsmod
+    echo "== disks"; lsblk -o NAME,SIZE,TYPE,FSTYPE,PARTLABEL,MOUNTPOINTS
+    echo "== memory"; free -m
+  } >"$dir/machine.txt" 2>&1
+}
+
+save() {
+  cp -f /tmp/*.log "$dir/" 2>/dev/null
+  journalctl -b --no-pager -o short-monotonic >"$dir/journal.txt" 2>&1
+  sync -f "$dir/journal.txt"
+}
+
+trap 'save; machine; sync; umount "$mnt"; exit 0' TERM INT
+machine
+n=0
+while :; do
+  save
+  ((++n % 12 == 0)) && machine
+  sleep 5 &
+  wait $!
+done
