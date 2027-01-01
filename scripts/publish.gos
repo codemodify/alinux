@@ -10,8 +10,8 @@
 //  1. Checks: the work is committed and pushed (it never pushes), gh is signed in.
 //  2. Builds the release: the layer's release script (clinux's own for clinux).
 //  3. Tests the new image in virtual machines, one after another: installed with the installer's program,
-//     following the channel; for clinux also the desktop test and the installer's
-//     graphics fallback.
+//     following the channel; for clinux also the desktop test, the same on a 3D
+//     graphics card, and the installer's graphics fallback.
 //  4. Packs the image as a zip in 1.5 GB parts, and checks that 7-Zip gives the image back.
 //  5. Uploads the versioned release as a draft, and checks every file's size.
 //  6. Updates the channel release (machines fetch from it at once), keeping the index it
@@ -184,7 +184,11 @@ func publish(args []string) error {
 		desktop := filepath.Join(root, "scripts/qemu-desktop-test.gos")
 		cgos := filepath.Join(root, "scripts/gos.sh")
 		tests = append(tests, func() error {
-			return run("desktop.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-desktop"), "--only", "install,check,login,painted,session,app_katalog,terminal")
+			return run("desktop.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-desktop"), "--only", "install,check,login,painted,session,app_katalog,new_apps,terminal")
+		}, func() error {
+			// The installer and the desktop drawn by a graphics card, not the processor:
+			// as on real machines (a 3D card backed by this machine's).
+			return run("desktop-3d.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-3d"), "--card", "3d", "--disk", "plain", "--only", "install,check,login,painted")
 		}, func() error {
 			return run("installer-graphics.log", true, nil, root, cgos, desktop, "--iso", iso, "--out", filepath.Join(work, "vm-graphics"), "--card", "vga", "--disk", "plain", "--only", "installer_graphics,check,login")
 		})
